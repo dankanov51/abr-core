@@ -111,6 +111,8 @@ class AgentRegisterResult(_LenientModel):
 
 
 class AgentHeartbeatRequest(_LenientModel):
+    agent_id: DocStr = Field(default=None, description="The agent's ID, when not in the X-ABR-Agent-Id header")
+    agent_key: DocStr = Field(default=None, description="The agent's key, when not in the Authorization header")
     hostname: DocStr = None
     domain: DocStr = None
     os_name: DocStr = None
@@ -221,8 +223,9 @@ def agent_heartbeat(
     x_abr_agent_id: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    """An agent reports in: its machine and volumes. Authenticated by X-ABR-Agent-Id and Authorization: Bearer
+    """An agent reports in: its machine and volumes. Authenticated by agent_id and agent_key in the body, which the
+    agent sends only once it has checked the server's certificate, or by X-ABR-Agent-Id and Authorization: Bearer
     with the agent key."""
     key = authorization[7:].strip() if authorization and authorization[:7].lower() == "bearer " else None
-    record = agent_service.authenticate(x_abr_agent_id, key)
+    record = agent_service.authenticate(x_abr_agent_id or payload.agent_id, key or payload.agent_key)
     return agent_service.heartbeat(record, payload.model_dump(), address=_client_address(request))

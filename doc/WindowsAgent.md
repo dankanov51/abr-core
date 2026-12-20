@@ -37,7 +37,7 @@ a new key. Removing an agent from the inventory stops its key; the program stays
 
 The server offers the MSI from `ALTASTOR_AGENT_MSI_PATH`, else from `tools/abr-agent/abr-agent.msi` of the
 installation (`/opt/altastor-backup`) or of this checkout. The MSI is built in the `abr-disk-tools` repository
-(`agent-tool/`).
+(`agent/`).
 
 ## API
 
@@ -56,4 +56,4 @@ The agent's own calls need no session:
 | Call | Authentication | What |
 | --- | --- | --- |
 | `POST /agent/v1/register` | the registration token in the body | Sign up: machine ID, host name, domain, Windows version, client or server, volumes. Answers the agent ID and key |
-| `POST /agent/v1/heartbeat` | `X-ABR-Agent-Id` and `Authorization: Bearer <agent key>` | Report in. Answers when to report again and the agent's orders (none yet) |
+| `POST /agent/v1/heartbeat` | `agent_id` and `agent_key` in the body (the agent sends them only after checking the server's certificate), or `X-ABR-Agent-Id` and `Authorization: Bearer <agent key>` | Report in. Answers when to report again and the agent's orders (none yet) |

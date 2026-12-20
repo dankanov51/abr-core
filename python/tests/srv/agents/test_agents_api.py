@@ -141,6 +141,13 @@ class AgentApiTests(RbacApiCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(self.report(agent).status_code, 401)
 
+    def test_the_agent_may_send_its_credentials_in_the_body(self) -> None:
+        agent = self.sign_up(self.new_token()["token"])
+        body = {"hostname": "FS01", "agent_id": agent["agent_id"], "agent_key": agent["agent_key"]}
+        self.assertEqual(self.client.post("/agent/v1/heartbeat", json=body).status_code, 200)
+        body["agent_key"] = "abra_wrong"
+        self.assertEqual(self.client.post("/agent/v1/heartbeat", json=body).status_code, 401)
+
     def test_a_heartbeat_without_credentials_is_refused(self) -> None:
         self.sign_up(self.new_token()["token"])
         self.assertEqual(self.client.post("/agent/v1/heartbeat", json={"hostname": "x"}).status_code, 401)
