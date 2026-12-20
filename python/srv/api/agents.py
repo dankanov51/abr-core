@@ -11,6 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Header, Request
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from pydantic import Field
 
 from python.srv.services import agents as agent_service
@@ -86,6 +87,10 @@ class NewRegistrationTokenDTO(RegistrationTokenDTO):
     )
     install_command: DocStr = Field(default=None, description="The msiexec line that installs and signs up an agent")
     installer_available: bool | None = Field(default=None, description="false when the server has no agent installer to download")
+
+
+class ConfiguredInstallerRequest(_LenientModel):
+    token: DocStr = Field(default=None, description="A registration token from POST /agents/registration-tokens")
 
 
 class RegistrationTokenList(_LenientModel):
@@ -194,9 +199,30 @@ def download_installer() -> FileResponse:
     return FileResponse(path, media_type="application/x-msi", filename=agent_service.INSTALLER_NAME)
 
 
+def download_configured_installer(
+    request: Request, payload: ConfiguredInstallerRequest = Body(default_factory=ConfiguredInstallerRequest)
+) -> FileResponse:
+    """The agent's installer with this server, its certificate's fingerprint and the token written in: a double click
+    installs the agent and signs it up, until the token expires."""
+    path = agent_service.configured_installer(str(payload.token or ""), _server_url(request), _thumbprint())
+    return FileResponse(
+        path,
+        media_type="application/x-msi",
+        filename=agent_service.INSTALLER_NAME,
+        background=BackgroundTask(path.unlink, missing_ok=True),
+    )
+
+
 register(router, [
     ("", list_agents, ["GET"], "inventory.view"),
     ("/installer", download_installer, ["GET"], "inventory.view", {200: {"content": {"application/x-msi": {}}}}),
+    (
+        "/installer",
+        download_configured_installer,
+        ["POST"],
+        "inventory.create",
+        {200: {"content": {"application/x-msi": {}}}},
+    ),
     ("/registration-tokens", list_registration_tokens, ["GET"], "inventory.view"),
     ("/registration-tokens", create_registration_token, ["POST"], "inventory.create"),
     ("/registration-tokens/{token_id}", revoke_registration_token, ["DELETE"], "inventory.delete"),

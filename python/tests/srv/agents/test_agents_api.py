@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -201,3 +203,33 @@ class AgentApiTests(RbacApiCase):
         self.assertEqual(response.content, b"MSI-BYTES")
         self.assertIn("abr-agent.msi", response.headers["content-disposition"])
         self.assertTrue(created["installer_available"])
+
+
+    def test_the_installer_comes_with_the_settings_written_in(self) -> None:
+        if not shutil.which("msibuild") or not shutil.which("msiinfo"):
+            self.skipTest("msitools is not installed")
+        with tempfile.TemporaryDirectory() as folder:
+            msi = Path(folder) / "abr-agent.msi"
+            subprocess.run(["msibuild", str(msi), "-q", "CREATE TABLE `Property` (`Property` CHAR(72) NOT NULL, "
+                            "`Value` LONGCHAR NOT NULL LOCALIZABLE PRIMARY KEY `Property`)"], check=True)
+            with patch.dict("os.environ", {agent_service.INSTALLER_ENV: str(msi)}):
+                created = self.new_token()
+                response = self.client.post(
+                    "/api/v1/agents/installer", json={"token": created["token"]}, headers=self.headers(rbac.ADMINISTRATOR)
+                )
+                refused = self.client.post(
+                    "/api/v1/agents/installer", json={"token": "abrt_nope"}, headers=self.headers(rbac.ADMINISTRATOR)
+                )
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(refused.status_code, 401)
+            configured = Path(folder) / "configured.msi"
+            configured.write_bytes(response.content)
+            table = subprocess.run(["msiinfo", "export", str(configured), "Property"], capture_output=True, text=True).stdout
+        self.assertIn(f"TOKEN\t{created['token']}", table)
+        self.assertIn(f"SERVER\t{created['server_url']}", table)
+
+    def test_only_roles_that_add_inventories_get_a_configured_installer(self) -> None:
+        response = self.client.post(
+            "/api/v1/agents/installer", json={"token": "x"}, headers=self.headers(rbac.BACKUP_OPERATOR)
+        )
+        self.assertEqual(response.status_code, 403)

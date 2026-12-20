@@ -19,6 +19,9 @@ import hmac
 import os
 import re
 import secrets
+import shutil
+import subprocess
+import tempfile
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -120,6 +123,61 @@ def require_installer() -> Path:
             f"and point {INSTALLER_ENV} at it, or put it in tools/abr-agent/ of the installation.",
         )
     return path
+
+
+# The values written into an MSI's Property table go into an SQL string: only characters that need no quoting.
+MSI_VALUE = re.compile(r"[A-Za-z0-9:/._\-\[\]]{1,512}")
+MSIBUILD_TIMEOUT_SECONDS = 60
+
+
+def configured_installer(token: str, server_url: str, thumbprint: str | None) -> Path:
+    """A copy of the agent's MSI with SERVER, TOKEN and THUMBPRINT in its Property table, so that a double click
+    installs and signs up the agent. A temporary file the caller deletes. Needs msibuild (msitools) on the server."""
+    source = require_installer()
+    with CATALOG_LOCK:
+        _prune_expired_tokens(_now())
+        known = bool(token) and token_digest(token) in AGENT_TOKENS
+    if not known:
+        raise _registration_refused()
+    msibuild = shutil.which("msibuild")
+    if msibuild is None:
+        raise api_error(
+            503,
+            "agent_installer_not_configurable",
+            "The backup server cannot write the settings into the installer: msibuild (package msitools) is not "
+            "installed. Download the plain installer and install it with the command shown.",
+        )
+    values = {"SERVER": server_url, "TOKEN": token, "THUMBPRINT": (thumbprint or "").replace(":", "")}
+    for name, value in values.items():
+        if value and not MSI_VALUE.fullmatch(value):
+            raise api_error(
+                422, "agent_installer_not_configurable", f"The {name.lower()} cannot be written into the installer."
+            )
+    handle, name = tempfile.mkstemp(prefix="abr-agent-", suffix=".msi")
+    os.close(handle)
+    target = Path(name)
+    try:
+        shutil.copyfile(source, target)
+        queries = [
+            f"INSERT INTO `Property` (`Property`, `Value`) VALUES ('{key}', '{value}')"
+            for key, value in values.items()
+            if value
+        ]
+        command = [msibuild, str(target)]
+        for query in queries:
+            command += ["-q", query]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=MSIBUILD_TIMEOUT_SECONDS, check=False)
+        if result.returncode != 0:
+            raise api_error(
+                500,
+                "agent_installer_not_configurable",
+                "The backup server could not write the settings into the installer: "
+                f"{(result.stderr or result.stdout).strip()[:300] or 'msibuild failed'}",
+            )
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    return target
 
 
 # ----------------------------------------------------------------- tokens --

@@ -6,11 +6,13 @@ machines; file backup and restore follow.
 
 ## How an agent signs up
 
-1. In the console, open **Inventory, Windows Client / Server** and choose **Download agent**. The console downloads
-   `abr-agent.msi` and shows a registration token, the server's address and its certificate fingerprint, and the
-   install command.
-2. Install the MSI on the machine. Double-clicked, its wizard asks for the server address and the token. For a software
-   deployment (GPO, Intune, a script) use the command the console shows:
+1. In the console, open **Inventory, Windows Client / Server** and choose **Download agent**. The console makes a
+   registration token and downloads `abr-agent.msi` with the server's address, its certificate fingerprint and the
+   token written into the MSI's Property table. It also shows them, and the install command.
+2. Double-click the MSI on the machine: it installs the agent and signs it up, with nothing to type, until the token
+   expires. Writing the settings into the MSI needs `msibuild` (package `msitools`) on the server; without it the
+   console downloads the plain MSI. For a software deployment (GPO, Intune, a script) use the plain MSI and the
+   command the console shows:
 
    ```
    msiexec /i abr-agent.msi /qn SERVER="https://backup.example" TOKEN="abrt_..." THUMBPRINT="AB:CD:..."
@@ -46,7 +48,8 @@ installation (`/opt/altastor-backup`) or of this checkout. The MSI is built in t
 | `GET /api/v1/agents` | `inventory.view` | The agents and their machines |
 | `GET /api/v1/agents/{id}` | `inventory.view` | One agent |
 | `DELETE /api/v1/agents/{id}` | `inventory.delete` | Forget an agent |
-| `GET /api/v1/agents/installer` | `inventory.view` | Download `abr-agent.msi` |
+| `GET /api/v1/agents/installer` | `inventory.view` | Download the plain `abr-agent.msi` |
+| `POST /api/v1/agents/installer` | `inventory.create` | `{"token": "abrt_..."}`: download `abr-agent.msi` with this server, its fingerprint and the token written in |
 | `GET /api/v1/agents/registration-tokens` | `inventory.view` | Tokens that have not expired, without their values |
 | `POST /api/v1/agents/registration-tokens` | `inventory.create` | A new token, `{"valid_days": 7}`, with the install command |
 | `DELETE /api/v1/agents/registration-tokens/{id}` | `inventory.delete` | Revoke a token |
