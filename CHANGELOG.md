@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The inventory source "Windows Client / Server", first stage: backup agents on Windows clients and servers sign up
+  with the server and report their machine and volumes. The console takes a registration token (valid 1 to 30 days,
+  for any number of machines) with the `msiexec` line that installs and signs up the agent, and downloads the agent's
+  installer `abr-agent.msi` from `ALTASTOR_AGENT_MSI_PATH` or `tools/abr-agent/`. The agent opens every connection
+  itself (`/agent/v1/register`, `/agent/v1/heartbeat`), so the server needs no access to the machine and no Windows
+  credentials; only digests of tokens and agent keys are kept. API under `/api/v1/agents`, with the inventory rights.
+  Backup and restore follow. [doc/WindowsAgent.md](doc/WindowsAgent.md) describes it.
 - An agent skill for AI agents with a shell, such as Claude Code: `abr-cli` in the Agent Skills format, shipped with
   the CLI in `/opt/altastor-backup/python/cli/agent_skills`. It teaches the agent to answer questions about the server
   with `abr --output json` read commands, to start a job, a verification or a rescan only when the user asks, and never

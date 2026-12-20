@@ -1,0 +1,228 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright © 2026 Norvitex OÜ (AltaStor.com)
+
+"""The inventory source "Windows Client / Server": backup agents, the registration tokens they sign up with and the
+agent's installer, for the console (/api/v1/agents), and the endpoints the agents themselves call (/agent/v1)."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from fastapi import APIRouter, Body, Header, Request
+from fastapi.responses import FileResponse
+from pydantic import Field
+
+from python.srv.services import agents as agent_service
+from python.srv.services import tls_certificate_service
+
+from ._routing import build_router, register
+from .schemas import (
+    DocArray,
+    DocInt,
+    DocObjectArray,
+    DocStr,
+    DocStrOrNull,
+    RemovedResult,
+    _LenientModel,
+)
+
+logger = logging.getLogger(__name__)
+
+router = build_router("/agents", tag="agents")
+# The agents' own endpoints: no user session, each request carries the agent's ID and key instead.
+agent_router = APIRouter(prefix="/agent/v1", tags=["agent"])
+
+
+class AgentVolumeDTO(_LenientModel):
+    mount_point: DocStr = None
+    label: DocStr = None
+    file_system: DocStr = None
+    size_bytes: DocInt = None
+    free_bytes: DocInt = None
+
+
+class AgentDTO(_LenientModel):
+    id: DocStr = None
+    type: DocStr = Field(default=None, description="Always windows-agent")
+    hostname: DocStr = None
+    domain: DocStr = Field(default=None, description="The machine's Active Directory domain, empty for a workgroup")
+    os_name: DocStr = None
+    os_version: DocStr = None
+    os_kind: DocStr = Field(default=None, description="client or server, empty when the agent did not say")
+    agent_version: DocStr = None
+    address: DocStr = Field(default=None, description="The address the agent last reported in from")
+    volumes: list[AgentVolumeDTO] | None = None
+    registered_at: DocStr = None
+    last_seen_at: DocStrOrNull = None
+    status: DocStr = Field(default=None, description="online, or offline after three missed reports")
+
+
+class AgentList(_LenientModel):
+    items: list[AgentDTO]
+
+
+class CreateRegistrationTokenRequest(_LenientModel):
+    valid_days: int | None = Field(
+        default=None,
+        description=f"How many days the token signs up agents, 1 to {agent_service.TOKEN_DAYS_MAX}; "
+        f"{agent_service.TOKEN_DAYS_DEFAULT} when omitted",
+    )
+
+
+class RegistrationTokenDTO(_LenientModel):
+    id: DocStr = None
+    created_at: DocStr = None
+    created_by: DocStrOrNull = None
+    expires_at: DocStr = None
+    registrations: DocInt = Field(default=None, description="How many machines signed up with the token")
+
+
+class NewRegistrationTokenDTO(RegistrationTokenDTO):
+    token: DocStr = Field(default=None, description="The token itself, returned only once")
+    server_url: DocStr = Field(default=None, description="The address the agents reach this server at")
+    thumbprint: DocStrOrNull = Field(
+        default=None, description="SHA-256 fingerprint of the server's certificate, which the agent pins; null when unreadable"
+    )
+    install_command: DocStr = Field(default=None, description="The msiexec line that installs and signs up an agent")
+    installer_available: bool | None = Field(default=None, description="false when the server has no agent installer to download")
+
+
+class RegistrationTokenList(_LenientModel):
+    items: list[RegistrationTokenDTO]
+
+
+class AgentRegisterRequest(_LenientModel):
+    token: DocStr = None
+    machine_id: DocStr = Field(default=None, description="The machine's stable ID (the Windows MachineGuid)")
+    hostname: DocStr = None
+    domain: DocStr = None
+    os_name: DocStr = None
+    os_version: DocStr = None
+    os_kind: DocStr = None
+    agent_version: DocStr = None
+    volumes: DocObjectArray = None
+
+
+class AgentRegisterResult(_LenientModel):
+    agent_id: DocStr = None
+    agent_key: DocStr = Field(default=None, description="The agent's key, returned only once")
+    poll_seconds: DocInt = None
+
+
+class AgentHeartbeatRequest(_LenientModel):
+    hostname: DocStr = None
+    domain: DocStr = None
+    os_name: DocStr = None
+    os_version: DocStr = None
+    os_kind: DocStr = None
+    agent_version: DocStr = None
+    volumes: DocObjectArray = None
+
+
+class AgentHeartbeatResult(_LenientModel):
+    poll_seconds: DocInt = Field(default=None, description="When to report in again, in seconds")
+    orders: DocArray = Field(default=None, description="Backup and restore orders for the agent; none yet")
+
+
+def _client_address(request: Request) -> str:
+    return request.client.host if request.client else ""
+
+
+def _server_url(request: Request) -> str:
+    return str(request.base_url).rstrip("/")
+
+
+def _thumbprint() -> str | None:
+    try:
+        return tls_certificate_service.get_certificate().get("fingerprint_sha256")
+    except Exception as exc:
+        logger.warning("Could not read the server certificate's fingerprint for the agent install command: %s", exc)
+        return None
+
+
+# ------------------------------------------------------------------ console --
+
+
+def list_agents() -> AgentList:
+    """The machines whose agents signed up, with what they last reported."""
+    return {"items": agent_service.list_agents()}
+
+
+def get_agent(agent_id: str) -> AgentDTO:
+    return agent_service.get_agent(agent_id)
+
+
+def delete_agent(agent_id: str) -> RemovedResult:
+    """Forgets an agent. Its key stops working; the program stays installed on the machine until it is uninstalled."""
+    return agent_service.remove_agent(agent_id)
+
+
+def create_registration_token(
+    request: Request,
+    payload: CreateRegistrationTokenRequest = Body(default_factory=CreateRegistrationTokenRequest),
+) -> NewRegistrationTokenDTO:
+    """A token that signs up agents until it expires, with the install command that uses it."""
+    created = agent_service.create_registration_token(
+        days=payload.valid_days, created_by=getattr(request.state, "user_name", None)
+    )
+    server_url = _server_url(request)
+    thumbprint = _thumbprint()
+    return {
+        **created,
+        "server_url": server_url,
+        "thumbprint": thumbprint,
+        "install_command": agent_service.install_command(server_url, created["token"], thumbprint),
+        "installer_available": agent_service.installer_path() is not None,
+    }
+
+
+def list_registration_tokens() -> RegistrationTokenList:
+    """The registration tokens that have not expired. Their values are not kept."""
+    return {"items": agent_service.list_registration_tokens()}
+
+
+def revoke_registration_token(token_id: str) -> RemovedResult:
+    return agent_service.revoke_registration_token(token_id)
+
+
+def download_installer() -> FileResponse:
+    """The agent's Windows installer, abr-agent.msi."""
+    path = agent_service.require_installer()
+    return FileResponse(path, media_type="application/x-msi", filename=agent_service.INSTALLER_NAME)
+
+
+register(router, [
+    ("", list_agents, ["GET"], "inventory.view"),
+    ("/installer", download_installer, ["GET"], "inventory.view", {200: {"content": {"application/x-msi": {}}}}),
+    ("/registration-tokens", list_registration_tokens, ["GET"], "inventory.view"),
+    ("/registration-tokens", create_registration_token, ["POST"], "inventory.create"),
+    ("/registration-tokens/{token_id}", revoke_registration_token, ["DELETE"], "inventory.delete"),
+    ("/{agent_id}", get_agent, ["GET"], "inventory.view"),
+    ("/{agent_id}", delete_agent, ["DELETE"], "inventory.delete"),
+])
+
+
+# ------------------------------------------------------------------- agents --
+
+
+@agent_router.post("/register", response_model=AgentRegisterResult, response_model_exclude_unset=True)
+def agent_register(request: Request, payload: AgentRegisterRequest = Body(...)) -> dict[str, Any]:
+    """Signs a machine up with a registration token. Needs no session."""
+    result = agent_service.register(payload.model_dump(), address=_client_address(request))
+    logger.info("Agent %s signed up from %s.", result["agent_id"], _client_address(request))
+    return result
+
+
+@agent_router.post("/heartbeat", response_model=AgentHeartbeatResult, response_model_exclude_unset=True)
+def agent_heartbeat(
+    request: Request,
+    payload: AgentHeartbeatRequest = Body(default_factory=AgentHeartbeatRequest),
+    x_abr_agent_id: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """An agent reports in: its machine and volumes. Authenticated by X-ABR-Agent-Id and Authorization: Bearer
+    with the agent key."""
+    key = authorization[7:].strip() if authorization and authorization[:7].lower() == "bearer " else None
+    record = agent_service.authenticate(x_abr_agent_id, key)
+    return agent_service.heartbeat(record, payload.model_dump(), address=_client_address(request))

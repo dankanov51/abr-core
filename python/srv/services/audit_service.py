@@ -24,6 +24,7 @@ from uuid import uuid4
 from python.srv.core.credential_encryption import token_digest
 from python.srv.core.logger_conf import redact_text
 from python.srv.core.mongo_db_wrapper import (
+    AGENTS,
     BACKUPS,
     HYPERVISORS,
     JOBS,
@@ -73,6 +74,7 @@ _PATH_TARGETS: dict[str, tuple[str, dict[str, dict[str, Any]] | None]] = {
     "user_id": ("user", USERS),
     "role_id": ("role", None),
     "vm_id": ("vm", None),
+    "agent_id": ("agent", AGENTS),
 }
 
 
@@ -139,7 +141,7 @@ def target_from_path(path_params: dict[str, Any]) -> dict[str, Any] | None:
             target["name"] = role.name if role else None
         elif records is not None:
             record = records.get(str(value))
-            name = record.get("name") or record.get("job_name") or record.get("vm_name") if record else None
+            name = record.get("name") or record.get("job_name") or record.get("vm_name") or record.get("hostname") if record else None
             target["name"] = str(name) if name else None
         return target
     return None
