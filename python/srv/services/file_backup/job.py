@@ -237,20 +237,73 @@ def _object_time() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
+# A folder repository (local, SMB) holds the archive as a plain file, <job ID>_<time>.tar, which any tar reads and
+# which needs no tool; an S3 repository takes it through the disk tool, as a metadata object.
+ARCHIVE_SUFFIX = ".tar"
+
+
+def _in_folder(repository: dict[str, Any]) -> bool:
+    return not is_s3_repository(repository)
+
+
 def stored_names(repository: dict[str, Any], job_id: str) -> list[str]:
-    """The backups of a job in a repository, newest first. Raises StorageToolError when it cannot be listed."""
+    """The backups of a job in a repository, newest first. Raises StorageToolError (S3) or OSError (a folder) when it
+    cannot be listed."""
     from pathlib import Path
 
     where = file_backup_folder(repository)
-    if not is_s3_repository(repository) and not Path(where).is_dir():
-        return []
-    _, metadata = list_repository_names(repository, where, recursive=False, timeout=LIST_TIMEOUT_SECONDS)
+    if _in_folder(repository):
+        folder = Path(where)
+        entries = [path.name.removesuffix(ARCHIVE_SUFFIX) for path in folder.glob(f"*{ARCHIVE_SUFFIX}")] if folder.is_dir() else []
+    else:
+        _, metadata = list_repository_names(repository, where, recursive=False, timeout=LIST_TIMEOUT_SECONDS)
+        entries = [name.removesuffix(".abrm") for name in metadata]
     found = []
-    for name in metadata:
-        match = OBJECT_NAME.match(name.removesuffix(".abrm"))
+    for name in entries:
+        match = OBJECT_NAME.match(name)
         if match and match.group("job") == job_id:
-            found.append((match.group("time"), name.removesuffix(".abrm")))
+            found.append((match.group("time"), name))
     return [name for _, name in sorted(found, reverse=True)]
+
+
+def _save(repository: dict[str, Any], where: str, name: str, archive: Any, size: int) -> None:
+    import os
+    import shutil
+    from pathlib import Path
+
+    if not _in_folder(repository):
+        save_metadata(
+            repository,
+            where,
+            name,
+            "",
+            source=archive,
+            timeout=SAVE_TIMEOUT_SECONDS + SAVE_SECONDS_PER_GIB * (size // (1024**3)),
+            create_folder=True,
+        )
+        return
+    folder = Path(where)
+    if not folder.parent.is_dir():
+        raise RuntimeError(f"The folder of repository {repository.get('name')}, {folder.parent}, is not there")
+    folder.mkdir(mode=0o750, exist_ok=True)
+    target = folder / f"{name}{ARCHIVE_SUFFIX}"
+    partial = folder / f".{name}{ARCHIVE_SUFFIX}.partial"
+    try:
+        shutil.copyfile(archive, partial)
+        os.chmod(partial, 0o640)
+        os.replace(partial, target)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+
+
+def _remove(repository: dict[str, Any], where: str, name: str) -> None:
+    from pathlib import Path
+
+    if _in_folder(repository):
+        (Path(where) / f"{name}{ARCHIVE_SUFFIX}").unlink()
+    else:
+        remove_disk_tool_backup(repository, where, name, timeout=REMOVE_TIMEOUT_SECONDS)
 
 
 def _store(
@@ -261,20 +314,13 @@ def _store(
     name = f"{job_id}_{_object_time()}"
     where = file_backup_folder(repository)
     size = order.archive.stat().st_size
+    # An unmounted share would take the folder onto the server's own disk under the mount point
     ensure_share_mounted(repository)
-    save_metadata(
-        repository,
-        where,
-        name,
-        "",
-        source=order.archive,
-        timeout=SAVE_TIMEOUT_SECONDS + SAVE_SECONDS_PER_GIB * (size // (1024**3)),
-        create_folder=True,
-    )
+    _save(repository, where, name, order.archive, size)
     removed: list[str] = []
     try:
         names = stored_names(repository, job_id)
-    except StorageToolError as exc:
+    except (StorageToolError, OSError) as exc:
         warnings.append(f"The older backups of this job cannot be listed, so none is removed: {exc}")
         names = []
     if names and name not in names:
@@ -282,12 +328,18 @@ def _store(
         names = []
     for old in [entry for entry in names[keep:] if entry < name]:
         try:
-            remove_disk_tool_backup(repository, where, old, timeout=REMOVE_TIMEOUT_SECONDS)
-        except StorageToolError as exc:
+            _remove(repository, where, old)
+        except (StorageToolError, OSError) as exc:
             warnings.append(f"The older backup {old} could not be removed: {exc}")
             continue
         removed.append(old)
-    return {"name": name, "folder": where, "size_bytes": size, "removed": removed}
+    return {
+        "name": name,
+        "folder": where,
+        "file": f"{name}{ARCHIVE_SUFFIX}" if _in_folder(repository) else f"{name}.abrm",
+        "size_bytes": size,
+        "removed": removed,
+    }
 
 
 def run_file_backup(

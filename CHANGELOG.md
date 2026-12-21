@@ -18,7 +18,8 @@ All notable changes to this project are documented in this file.
   `file-backup`): the folders and exclusions of one machine go into one local, SMB or S3 repository, daily at 22:00 by
   default, keeping 14 backups. A run hands the agent an order with its next report; the agent sends a tar archive in
   parts through the server (`/agent/v1/orders/{id}/parts` and `/finish`), which checks its SHA-256 and stores it in
-  the repository's folder `.abr-files`. Files the agent could not read are warnings of the session.
+  the repository's folder `.abr-files`: as a plain `.tar` file in a local or SMB repository, with no disk tool needed,
+  and through the disk tool in an S3 one. Files the agent could not read are warnings of the session.
 - An agent skill for AI agents with a shell, such as Claude Code: `abr-cli` in the Agent Skills format, shipped with
   the CLI in `/opt/altastor-backup/python/cli/agent_skills`. It teaches the agent to answer questions about the server
   with `abr --output json` read commands, to start a job, a verification or a rescan only when the user asks, and never

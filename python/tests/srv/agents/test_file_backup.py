@@ -47,10 +47,9 @@ class FileBackupTests(RbacApiCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         REPOSITORIES["repo-files"] = {"id": "repo-files", "name": "Files", "type": "local", "path": str(self.root)}
         self.addCleanup(REPOSITORIES.pop, "repo-files", None)
-        storage = FolderStorage()
-        self.enterContext(patch.object(file_backup_job, "save_metadata", storage.save))
-        self.enterContext(patch.object(file_backup_job, "list_repository_names", storage.names))
-        self.enterContext(patch.object(file_backup_job, "remove_disk_tool_backup", storage.remove))
+        # A folder repository needs no disk tool: calling it fails the test
+        refuse = patch.object(file_backup_job, "save_metadata", side_effect=AssertionError("disk tool used"))
+        self.enterContext(refuse)
         self.enterContext(patch.object(file_backup_job, "WAIT_STEP_SECONDS", 0.05))
         token = self.client.post(
             "/api/v1/agents/registration-tokens", json={}, headers=self.headers(rbac.ADMINISTRATOR)
@@ -183,7 +182,7 @@ class FileBackupTests(RbacApiCase):
         self.assertEqual(response.json()["state"], "finished", response.text)
         task = self.ended(job["id"])
         self.assertEqual(task["status"], "completed", task.get("result"))
-        stored = list((self.root / FILE_BACKUP_FOLDER).glob("*.abrm"))
+        stored = list((self.root / FILE_BACKUP_FOLDER).glob("*.tar"))
         self.assertEqual(len(stored), 1)
         self.assertEqual(stored[0].read_bytes(), archive)
         self.assertTrue(stored[0].name.startswith(job["id"] + "_"))
@@ -197,17 +196,35 @@ class FileBackupTests(RbacApiCase):
         job = self.create(keep=1)
         folder = self.root / FILE_BACKUP_FOLDER
         folder.mkdir()
-        (folder / f"{job['id']}_20200101T000000Z.abrm").write_bytes(b"old")
-        (folder / "11111111-1111-1111-1111-111111111111_20200101T000000Z.abrm").write_bytes(b"another job")
+        (folder / f"{job['id']}_20200101T000000Z.tar").write_bytes(b"old")
+        (folder / "11111111-1111-1111-1111-111111111111_20200101T000000Z.tar").write_bytes(b"another job")
         self.start(job["id"])
         order = self.order()
         self.send_part(order["id"], 0, b"new")
         self.finish(order["id"], b"new")
         self.assertEqual(self.ended(job["id"])["status"], "completed")
         self.assertEqual(
-            sorted(path.name.split("_")[0] for path in folder.glob("*.abrm")),
+            sorted(path.name.split("_")[0] for path in folder.glob("*.tar")),
             sorted([job["id"], "11111111-1111-1111-1111-111111111111"]),
         )
+
+    def test_an_s3_repository_takes_the_archive_through_the_disk_tool(self) -> None:
+        REPOSITORIES["repo-s3"] = {"id": "repo-s3", "name": "Cloud", "type": "s3", "s3": {"bucket": "b", "prefix": "p"}}
+        self.addCleanup(REPOSITORIES.pop, "repo-s3", None)
+        storage = FolderStorage()
+        saved: list[str] = []
+        self.enterContext(patch.object(file_backup_job, "save_metadata", lambda repository, where, name, text, **_: saved.append((where, name))))
+        self.enterContext(patch.object(file_backup_job, "list_repository_names", lambda *a, **k: ([], [f"{n}.abrm" for _, n in saved])))
+        job = self.create(repo="Cloud")
+        self.start(job["id"])
+        order = self.order()
+        self.send_part(order["id"], 0, b"data")
+        self.finish(order["id"], b"data")
+        task = self.ended(job["id"])
+        self.assertEqual(task["status"], "completed", task.get("result"))
+        self.assertEqual(len(saved), 1)
+        self.assertTrue(saved[0][0].endswith(FILE_BACKUP_FOLDER))
+        del storage
 
     def test_an_archive_that_does_not_match_fails_the_run(self) -> None:
         job = self.create()

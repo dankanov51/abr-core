@@ -51,9 +51,10 @@ at 22:00 unless its schedule says otherwise, and with `POST /api/v1/jobs/{id}/st
   folders, and sends them as a tar (pax) archive in parts of 8 MiB. The session shows what has come in.
 - The files go through the server, so they reach any repository the server reaches, a local one included; the agent
   needs nothing but its connection to the server.
-- The server writes the parts to a temporary file, checks the archive's size and SHA-256 against the agent's report
-  and stores it in the repository's folder `.abr-files` as `<job ID>_<UTC time>` with the disk tool (`meta_save`), then
-  removes the job's backups beyond its count there.
+- The server writes the parts to a temporary file and checks the archive's size and SHA-256 against the agent's
+  report. In a local or SMB repository it then stores the archive as a plain tar file, `.abr-files/<job ID>_<UTC
+  time>.tar`, which any tar reads and which needs no disk tool; in an S3 repository the disk tool stores it
+  (`meta_save`). Then it removes the job's backups beyond its count there.
 - Files the agent could not read are warnings of the session, with their reason; the first 200 are named.
 - The run fails when the agent does not take the order within 15 minutes (the machine is off or cannot reach the
   server), sends nothing for 10 minutes, or reports a failure. Stopping the session cancels the order, and the agent
