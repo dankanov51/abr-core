@@ -254,6 +254,9 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- "Backup tool not found" now says what to do: S3 repositories and disk backups need abr-vmdk-tool, built from
+  abr-disk-tools and named with `ALTASTOR_DISK_TOOL_PATH` or linked to the path the message gives.
+
 - Proxmox VE: the backup server takes the node helper out of the abr-pve-backup package once per package file, not
   for every backup and restore, which took about 0.1 s each.
 - Proxmox VE backups run side by side, one at a time on each node, since Proxmox VE allows one VM backup at a time on a

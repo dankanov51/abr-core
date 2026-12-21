@@ -1774,7 +1774,11 @@ def run_disk_tool(
     """Run abr-vmdk-tool; args start with the subcommand, e.g. ["list", ...]."""
     resolved_tool_path = (tool_path or default_disk_tool_path()).expanduser()
     if not resolved_tool_path.is_file():
-        raise StorageToolError(f"Backup tool not found: {resolved_tool_path}")
+        raise StorageToolError(
+            f"Backup tool not found: {resolved_tool_path}. S3 repositories and disk backups need abr-vmdk-tool: "
+            "build it from abr-disk-tools (cmake --preset linux) and set ALTASTOR_DISK_TOOL_PATH to its "
+            "abr-vmdk-tool.sh, or link that launcher to this path"
+        )
     operation = _storage_operation_label(args)
     mutating = bool(args) and args[0] in _MUTATING_SUBCOMMANDS
     started = time.monotonic()
