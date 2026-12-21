@@ -13,7 +13,7 @@ import json
 
 from fastapi import APIRouter, Body, Header, Request
 from starlette.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
 from pydantic import Field
 
@@ -193,6 +193,34 @@ def get_agent(agent_id: str) -> AgentDTO:
     return agent_service.get_agent(agent_id)
 
 
+class AgentBackupDTO(_LenientModel):
+    id: DocStr = Field(default=None, description="The restore point's ID, files:<repository ID>:<name>: open it with POST /restore/files/sessions")
+    name: DocStr = None
+    created_at: DocStrOrNull = None
+    size_bytes: DocInt = None
+    agent_id: DocStr = None
+    agent_name: DocStr = None
+    job_id: DocStr = None
+    job_name: DocStrOrNull = None
+    repository_id: DocStr = None
+    repository_name: DocStrOrNull = None
+    paths: DocArray = Field(default=None, description="The folders the job backs up")
+
+
+class AgentBackupList(_LenientModel):
+    items: list[AgentBackupDTO]
+    problems: DocArray = Field(default=None, description="Repositories whose backups could not be listed, and why")
+
+
+def list_agent_backups(agent_id: str) -> AgentBackupList:
+    """The machine's stored file backups, newest first: the restore points of its files."""
+    from python.srv.services.file_backup import points as file_points
+
+    agent_service.get_agent(agent_id)
+    found, problems = file_points.points_of_agent(agent_id)
+    return {"items": [point.view() for point in found], "problems": problems}
+
+
 def delete_agent(agent_id: str) -> RemovedResult:
     """Forgets an agent. Its key stops working; the program stays installed on the machine until it is uninstalled."""
     return agent_service.remove_agent(agent_id)
@@ -259,6 +287,7 @@ register(router, [
     ("/registration-tokens", list_registration_tokens, ["GET"], "inventory.view"),
     ("/registration-tokens", create_registration_token, ["POST"], "inventory.create"),
     ("/registration-tokens/{token_id}", revoke_registration_token, ["DELETE"], "inventory.delete"),
+    ("/{agent_id}/backups", list_agent_backups, ["GET"], "restore.view"),
     ("/{agent_id}", get_agent, ["GET"], "inventory.view"),
     ("/{agent_id}", delete_agent, ["DELETE"], "inventory.delete"),
 ])
@@ -333,3 +362,49 @@ def agent_order_finish(order_id: str, payload: AgentOrderFinishRequest = Body(..
     record = agent_service.authenticate(payload.agent_id, payload.agent_key)
     agent_service.touch(record)
     return file_backup_orders.finish(record["id"], order_id, payload.model_dump())
+
+
+class AgentRestoreDataRequest(_LenientModel):
+    agent_id: DocStr = None
+    agent_key: DocStr = None
+    offset: DocInt = Field(default=None, description="Where in the restore's archive to read from, in bytes")
+
+
+class AgentRestoreFinishRequest(_LenientModel):
+    agent_id: DocStr = None
+    agent_key: DocStr = None
+    status: DocStr = Field(default=None, description="completed, or failed with message")
+    message: DocStr = None
+    files: DocInt = None
+    folders: DocInt = None
+    bytes: DocInt = Field(default=None, description="The size of the files written")
+    existing_count: DocInt = Field(default=None, description="Files left as they were, since they were there and overwrite was off")
+    existing: DocObjectArray = None
+    failed_count: DocInt = None
+    failed: DocObjectArray = Field(default=None, description="Files and folders that could not be written: path and message")
+
+
+@agent_router.post("/restores/{restore_id}/data", response_class=Response,
+                   responses={200: {"content": {"application/octet-stream": {}}}})
+def agent_restore_data(restore_id: str, payload: AgentRestoreDataRequest = Body(...)) -> Response:
+    """The agent fetches the next part of a restore's archive, from offset: at most part_bytes of the order."""
+    from python.srv.services.file_backup import restores as file_restores
+
+    record = agent_service.authenticate(payload.agent_id, payload.agent_key)
+    agent_service.touch(record)
+    try:
+        offset = int(payload.offset or 0)
+    except (TypeError, ValueError) as exc:
+        raise api_error(400, "invalid_offset", "offset is a number of bytes, from 0.") from exc
+    return Response(file_restores.read_part(record["id"], restore_id, offset), media_type="application/octet-stream")
+
+
+@agent_router.post("/restores/{restore_id}/finish", response_model=AgentOrderFinishResult,
+                   response_model_exclude_unset=True)
+def agent_restore_finish(restore_id: str, payload: AgentRestoreFinishRequest = Body(...)) -> dict[str, Any]:
+    """The agent says that it wrote a restore's files, or why it could not."""
+    from python.srv.services.file_backup import restores as file_restores
+
+    record = agent_service.authenticate(payload.agent_id, payload.agent_key)
+    agent_service.touch(record)
+    return file_restores.finish(record["id"], restore_id, payload.model_dump())

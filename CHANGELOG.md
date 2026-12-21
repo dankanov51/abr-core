@@ -20,6 +20,12 @@ All notable changes to this project are documented in this file.
   parts through the server (`/agent/v1/orders/{id}/parts` and `/finish`), which checks its SHA-256 and stores it in
   the repository's folder `.abr-files`: as a plain `.tar` file in a local or SMB repository, with no disk tool needed,
   and through the disk tool in an S3 one. Files the agent could not read are warnings of the session.
+- Restoring the files of Windows machines with the backup agent: every backup a file-backup job keeps is a restore
+  point (`files:<repository>:<name>`, listed by `GET /api/v1/agents/{id}/backups`) that opens in a file-level restore
+  session read straight from the archive, without nbdkit or libguestfs, to browse, search and download as zip or
+  tar.gz. `POST /api/v1/restore/files/sessions/{id}/restores` writes a selection back to a machine through its agent
+  (1.2.0 or later), where the files were or below a folder, replacing files that are there only when asked; the
+  restore is a session of type `file-restore`. [doc/WindowsAgent.md](doc/WindowsAgent.md) describes it.
 - An agent skill for AI agents with a shell, such as Claude Code: `abr-cli` in the Agent Skills format, shipped with
   the CLI in `/opt/altastor-backup/python/cli/agent_skills`. It teaches the agent to answer questions about the server
   with `abr --output json` read commands, to start a job, a verification or a rescan only when the user asks, and never

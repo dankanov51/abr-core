@@ -287,7 +287,11 @@ def open_session(
     the volumes. payload names the point (restore_point_id), and may give a backup copy's repository and the
     encryption key."""
     from python.srv.services.engine import encryption_keys, point_records, restore_start
+    from python.srv.services.file_backup import points as file_points
 
+    requested = payload.get("restore_point_id") or payload.get("point_id")
+    if file_points.is_point_id(requested):
+        return _open_file_point(requested, user)
     settings = settings or WorkerSettings.from_environment()
     problem = installed_problem(settings)
     if problem:
@@ -323,6 +327,69 @@ def open_session(
     LOGGER.info("File-level restore session %s opens restore point %s for %s", live.id, point_id, live.owner_name)
     threading.Thread(target=_open, args=(live, disks, settings), name=f"flr-open-{live.id[:8]}", daemon=True).start()
     return get_session(live.id, user)
+
+
+def _register(live_of: Callable[[], LiveSession], point: Mapping[str, Any], repository: Mapping[str, Any]) -> LiveSession:
+    """Takes a new session within the limits, and records it."""
+    limits = SessionLimits.from_environment()
+    with LIVE_LOCK:
+        live = live_of()
+        refusal = _limit_refusal([other for other in LIVE.values() if other.state in OPEN_STATES], live.owner_id, limits)
+        if refusal is not None:
+            raise refusal
+        persist_task(_new_record(live, point, repository, limits))
+        LIVE[live.id] = live
+    return live
+
+
+def _open_file_point(requested: Any, user: Mapping[str, Any]) -> dict[str, Any]:
+    """Opens a Windows machine's file backup (file_backup.points): its archive is read on this server, with no
+    worker process."""
+    from python.srv.services.file_backup import points as file_points
+
+    point = file_points.resolve_point(requested)
+    record_point = {
+        "id": point.id,
+        "vm_id": point.agent_id,
+        "vm_name": point.agent_name,
+        "created_at": point.created_at,
+        "inventory_id": None,
+    }
+    live = _register(
+        lambda: LiveSession(id=str(uuid4()), owner_id=str(user.get("user_id") or ""),
+                            owner_name=str(user.get("user_name") or ""), point_id=point.id),
+        record_point, point.repository,
+    )
+    _update(live.id, result={"agent_id": point.agent_id, "job_id": point.job_id})
+    LOGGER.info("File-level restore session %s opens file backup %s for %s", live.id, point.id, live.owner_name)
+    threading.Thread(target=_open_archive, args=(live, point), name=f"flr-open-{live.id[:8]}", daemon=True).start()
+    return get_session(live.id, user)
+
+
+def _open_archive(live: LiveSession, point: Any) -> None:
+    from python.srv.services.file_backup.browse import ArchiveWorker
+
+    started = time.monotonic()
+    _on_event(live.id, {"event": "stage", "stage": "disks"})
+    try:
+        worker = ArchiveWorker.open(point)
+    except (ApiError, FlrWorkerError) as exc:
+        _end(live, "failed", f"The file backup did not open: {getattr(exc, 'message', exc)}", level="error")
+        return
+    except Exception as exc:  # noqa: BLE001 - the session must end with the reason
+        LOGGER.exception("File-level restore session %s: the file backup did not open", live.id)
+        _end(live, "failed", f"The file backup did not open: {exc}", level="error")
+        return
+    with live.lock:
+        abandoned = live.state != "starting"
+        if not abandoned:
+            live.worker = worker  # type: ignore[assignment]
+    if abandoned:
+        worker.close()
+        return
+    opened = worker.opened()
+    opened["seconds"] = {"ready": round(time.monotonic() - started, 2)}
+    _ready(live, opened)
 
 
 def _on_event(session_id: str, event: Mapping[str, Any]) -> None:
@@ -370,6 +437,10 @@ def _open(live: LiveSession, disks: list[dict], settings: WorkerSettings) -> Non
         if live.state == "starting":
             _end(live, "failed", f"The restore point did not open: {exc.message}", level="error")
         return
+    _ready(live, opened)
+
+
+def _ready(live: LiveSession, opened: Mapping[str, Any]) -> None:
     with live.lock:
         if live.state != "starting":
             return

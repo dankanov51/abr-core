@@ -37,7 +37,9 @@ class FolderStorage:
         (Path(abr_path) / f"{name}.abrm").unlink()
 
 
-class FileBackupTests(RbacApiCase):
+class AgentFileCase(RbacApiCase):
+    """A machine with the agent signed up and a folder repository; the agent's side and the console's."""
+
     def setUp(self) -> None:
         super().setUp()
         for table in (AGENTS, AGENT_TOKENS, TASKS):
@@ -129,7 +131,8 @@ class FileBackupTests(RbacApiCase):
             )
         )
 
-    # ---- tests -------------------------------------------------------------------------------------------------
+
+class FileBackupTests(AgentFileCase):
 
     def test_a_job_names_the_machine_its_folders_and_the_repository(self) -> None:
         job = self.create()

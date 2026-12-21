@@ -60,7 +60,27 @@ at 22:00 unless its schedule says otherwise, and with `POST /api/v1/jobs/{id}/st
   server), sends nothing for 10 minutes, or reports a failure. Stopping the session cancels the order, and the agent
   ends at its next part.
 - Orders live in the server's memory, as long as their session: a restart of the server ends the run.
-- Each run is a full backup; incremental runs and restore follow.
+- Each run is a full backup; incremental runs follow.
+
+## Restoring files
+
+Every backup a file-backup job keeps is a restore point of the machine's files, `files:<repository ID>:<name>`;
+`GET /api/v1/agents/{id}/backups` lists them, newest first.
+
+- `POST /api/v1/restore/files/sessions` with such a point opens it like a VM's restore point, without nbdkit or
+  libguestfs: the server reads the archive's members once (from the repository's file, or a copy the disk tool fetches
+  from S3) and answers the same calls: the drives as volumes, folder pages, entries, searches, sizes and downloads as
+  zip or tar.gz.
+- `POST /api/v1/restore/files/sessions/{id}/restores` writes a selection back to a machine with the agent (right
+  `restore.files_restore`): to where each file was, or below `target_folder` (`D:\Restore\C\Users\a.txt`), with
+  `overwrite` deciding whether files that are there are replaced or left and named. It answers a session of type
+  `file-restore`, which Activity follows.
+- The server writes the selection as a plain tar and the agent (1.2.0 or later) takes the order with its next report,
+  fetches the archive in parts of 8 MiB, checks its SHA-256 and writes each file under a temporary name beside its
+  place, moved there once whole, with its time from the backup and the permissions of the folder it lands in. It
+  reports the files written, those left as they were and those it could not write (a file in use, for one).
+- The restore fails when the agent does not take it within 15 minutes or stops fetching for 10; stopping the session
+  cancels it at the agent's next request. Like backups, restores live in the server's memory.
 
 ## API
 
@@ -75,6 +95,8 @@ at 22:00 unless its schedule says otherwise, and with `POST /api/v1/jobs/{id}/st
 | `POST /api/v1/agents/registration-tokens` | `inventory.create` | A new token, `{"valid_days": 7}`, with the install command |
 | `DELETE /api/v1/agents/registration-tokens/{id}` | `inventory.delete` | Revoke a token |
 | `POST /api/v1/jobs/file-backup` | `job.create` | A file-backup job: `name`, `agent_id`, `paths`, `excludes`, `repo` or `repo_id`, `keep`, `schedule` |
+| `GET /api/v1/agents/{id}/backups` | `restore.view` | The machine's stored backups, the restore points of its files |
+| `POST /api/v1/restore/files/sessions/{id}/restores` | `restore.files_restore` | Write `items` of a file-backup session to a machine: `target_folder`, `overwrite`, `agent_id` |
 
 The agent's own calls need no session:
 
@@ -84,3 +106,5 @@ The agent's own calls need no session:
 | `POST /agent/v1/heartbeat` | `agent_id` and `agent_key` in the body (the agent sends them only after checking the server's certificate), or `X-ABR-Agent-Id` and `Authorization: Bearer <agent key>` | Report in. Answers when to report again and the agent's orders: `{"id", "type": "file-backup", "paths", "excludes", "part_bytes"}` |
 | `POST /agent/v1/orders/{id}/parts` | a first line of JSON in the body: `agent_id`, `agent_key`, `index` | The next part of the order's archive, after that line. A part sent again is taken once; 409 `order_cancelled` stops the agent |
 | `POST /agent/v1/orders/{id}/finish` | `agent_id` and `agent_key` in the body | `status` completed or failed with `message`; `files`, `folders`, `bytes`, `skipped_count`, `skipped`, `archive_bytes`, `archive_sha256` |
+| `POST /agent/v1/restores/{id}/data` | `agent_id` and `agent_key` in the body, with `offset` | Up to 8 MiB of a restore's archive from `offset`. A restore order in the heartbeat's answer is `{"id", "type": "file-restore", "size", "sha256", "target_folder", "overwrite", "part_bytes"}` |
+| `POST /agent/v1/restores/{id}/finish` | `agent_id` and `agent_key` in the body | `status` completed or failed with `message`; `files`, `folders`, `bytes`, `existing_count`, `existing`, `failed_count`, `failed` |

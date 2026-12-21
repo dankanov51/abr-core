@@ -28,6 +28,7 @@ from .schemas import (
     FileDownloadLinkDTO,
     FileDownloadRequest,
     FileListingDTO,
+    FileRestoreRequest,
     FileSelectionRequest,
     FileSelectionSizeDTO,
     FileSessionDTO,
@@ -35,6 +36,7 @@ from .schemas import (
     FindFilesRequest,
     FindFilesResult,
     OpenFileSessionRequest,
+    SessionDTO,
     unset_excluded,
 )
 
@@ -188,6 +190,27 @@ def create_download(
     return link
 
 
+def restore_to_agent(
+    request: Request,
+    session_id: str,
+    payload: FileRestoreRequest = Body(default_factory=FileRestoreRequest),
+    session: dict = Depends(require_session),
+) -> SessionDTO:
+    """Writes files and folders of a Windows machine's file backup back to a machine with the agent.
+
+    Only a session of a file backup (a point files:...) can do this. The selection goes to where each file was, or
+    below target_folder; files that are there are replaced only with overwrite. Answers with the new session of type
+    file-restore, which runs until the agent has written the files; a stop of that session cancels it.
+    """
+    from python.srv.services.file_backup import restores as file_restores
+
+    body = _body(payload)
+    items = flr_downloads.selection(body.get("items"))
+    _audit(request, target=_session_target(session_id), step="restore", target_folder=body.get("target_folder"),
+           overwrite=bool(body.get("overwrite")), **flr_downloads.audit_details(items))
+    return file_restores.start_restore(session_id, _user(session), body)
+
+
 def _ends_response(message: Message) -> bool:
     return message.get("type") == "http.response.body" and not message.get("more_body", False)
 
@@ -281,6 +304,7 @@ register(router, [
     ("/sessions/{session_id}/find", find_files, ["POST"], "restore.files_browse"),
     ("/sessions/{session_id}/size", selection_size, ["POST"], "restore.files_browse"),
     ("/sessions/{session_id}/downloads", create_download, ["POST"], "restore.files_download"),
+    ("/sessions/{session_id}/restores", restore_to_agent, ["POST"], "restore.files_restore"),
     ("/sessions/{session_id}", close_file_session, ["DELETE"], "restore.files_browse"),
 ])
 

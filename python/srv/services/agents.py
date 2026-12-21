@@ -399,7 +399,10 @@ def heartbeat(record: dict[str, Any], payload: dict[str, Any], *, address: str |
         if current is None:
             authenticate(None, None)  # removed since the request was authenticated: refused the same way
         persist_agent({**current, **report, "last_seen_at": _iso(_now()), "address": address or current.get("address") or ""})
-    return {"poll_seconds": POLL_SECONDS, "orders": file_backup_orders.orders_for(record["id"])}
+    from python.srv.services.file_backup import restores as file_restores
+
+    orders = [*file_backup_orders.orders_for(record["id"]), *file_restores.orders_for(record["id"])]
+    return {"poll_seconds": POLL_SECONDS, "orders": orders}
 
 
 def touch(record: dict[str, Any]) -> None:

@@ -1092,6 +1092,7 @@ class SessionDTO(_LenientModel):
         default=None, description="repository-rebuild sessions only: the report of the rebuild once it has finished"
     )
     replication: DocObject = Field(default=None, description="Replication sessions only: mode (create, incremental, rebuild or up_to_date; null until the run ends), the source job, the restore point the replica was brought to and the incrementals applied, the target environment and host, the replica VM and the attempts made")
+    file_restore: DocObject = Field(default=None, description="Restores to a machine with the agent only: what goes back (files, folders, bytes) and, once the agent is done, its report: files and folders written, files left as they were and files it could not write")
     file_browse: DocObject = Field(default=None, description="File-level restore sessions only: the session's own state (starting, ready, closing, ended or failed), its owner, the operating systems and volumes found, and its idle and lifetime limits; GET /restore/files/sessions/{id} documents it")
     logs: DocObjectArray = None
 
@@ -2142,6 +2143,13 @@ class FileDownloadRequest(_LenientModel):
     items: list[FileSelectionItem] | DocObjectArray = Field(default=None, description="The files and folders, 1 to 10,000, from one volume or several")
     format: LaxStr | None = Field(default=None, description="tar.gz (a gzip-compressed pax tar, with owners, modes, times, extended attributes and ACLs) or zip (with times); null or omitted: zip when every item is on a Windows drive, tar.gz otherwise")
     compression: LaxStr | None = Field(default=None, description="zip only: deflate, or store for files that do not compress; null or omitted: deflate")
+
+
+class FileRestoreRequest(_LenientModel):
+    items: list[FileSelectionItem] | DocObjectArray = Field(default=None, description="The files and folders, 1 to 10,000, from one volume or several")
+    target_folder: LaxStr | None = Field(default=None, description="A folder on one of the machine's drives, such as D:\\Restore, that the files go below with their drive and folders (D:\\Restore\\C\\Users\\a.txt); null or omitted: each file goes back to where it was")
+    overwrite: LaxBool | None = Field(default=None, description="true replaces files that are there; false or omitted leaves them as they are and counts them")
+    agent_id: LaxStr | None = Field(default=None, description="The machine to restore to, by its agent's ID; null or omitted: the machine the backup is of")
 
 
 class FileDownloadLinkDTO(_LenientModel):
