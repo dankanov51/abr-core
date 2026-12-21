@@ -347,6 +347,8 @@ def run_file_backup(
         "files": report.get("files", 0),
         "folders": report.get("folders", 0),
         "bytes": report.get("bytes", 0),
+        # What the session's counters show: the files' size, and the archive's that came over the network
+        "processed_bytes": report.get("bytes", 0),
         "transferred_bytes": order.received_bytes,
         "skipped_count": report.get("skipped_count", 0),
         "warnings": warnings,
