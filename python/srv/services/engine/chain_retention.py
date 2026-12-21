@@ -291,8 +291,10 @@ def apply_retention_to_chain(
 
     A segment (a full and the incrementals on it) only goes once every point in
     it has expired and none is kept by GFS, newest point first, so what is left
-    always restores. A point whose data is still under Object Lock is not even
-    tried: it is reported as held, and so are the older points it depends on.
+    always restores. A differential on which nothing builds goes on its own once
+    it has expired, unless it is the newest point of its segment. A point whose
+    data is still under Object Lock is not even tried: it is reported as held,
+    and so are the older points it depends on.
 
     ``report``, when given, is filled with what happened (or, with
     ``dry_run``, what would happen) point by point.
@@ -364,6 +366,7 @@ def apply_retention_to_chain(
         if not dry_run:
             _store_gfs_marks(point)
 
+    descendants = point_records._descendant_ids(points)
     to_delete: list[dict[str, Any]] = []
     for segment in point_records._segment_points(points):
         full_point = segment[0]
@@ -376,6 +379,13 @@ def apply_retention_to_chain(
             continue
         if all_expired and not any(point.get("gfs_protected") for point in segment):
             to_delete.extend(segment)
+            continue
+        # Nothing builds on a differential, so an expired one goes without its segment.
+        to_delete.extend(
+            point
+            for point, is_expired in zip(segment, expired_flags)
+            if is_expired and point.get("differential") and point is not segment[-1] and not descendants.get(point["id"])
+        )
     min_fulls = job_records.stored_retention_min_fulls(job)
     newest_segments = point_records._segment_points(points)[-min_fulls:] if min_fulls > 0 else []
     newest_fulls = {point["id"] for segment in newest_segments for point in segment}

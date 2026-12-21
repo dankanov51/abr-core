@@ -21,6 +21,7 @@ from python.srv.services import (
 )
 from python.srv.services.inventory_backup import job_settings as inventory_backup_settings
 from python.srv.services.file_backup import job_settings as file_backup_settings
+from python.srv.services.backup_mode import session_mode_flags
 from python.srv.services.backup_copy import (
     create_copy_sessions,
     has_no_source_left,
@@ -832,9 +833,7 @@ class JobScheduler:
                 "backup_mode_request": (
                     "full" if execution_type in {"ActiveFull", "SyntheticFull"} else "auto"
                 ),
-                "incremental": execution_type == "Incremental",
-                "synthetic_full": execution_type == "SyntheticFull",
-                "active_full": execution_type == "ActiveFull",
+                **session_mode_flags(job, execution_type),
             }
         )
         for key in disk_transport.SESSION_KEYS:

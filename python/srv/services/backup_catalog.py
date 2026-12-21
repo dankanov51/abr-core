@@ -394,6 +394,7 @@ def register_backup_from_completed_task(task: dict[str, Any]) -> dict[str, Any] 
         "execution_type": execution_type,
         "execution_reason": execution_reason,
         "full_backup": full_backup,
+        "differential": bool(result.get("differential")) and not full_backup,
         "parent_point_id": parent_point_id,
         "segment_id": segment_id,
         "hypervisor_kind": result.get("hypervisor_kind") or hypervisor.get("kind"),

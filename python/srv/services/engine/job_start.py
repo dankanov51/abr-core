@@ -28,7 +28,7 @@ from python.srv.services.backup_copy import (
     missing_copy_sources,
     no_source_left_message,
 )
-from python.srv.services.backup_mode import continues_chain_message
+from python.srv.services.backup_mode import continues_chain_message, job_backup_mode, session_mode_flags
 from python.srv.services.engine import (
     common,
     inventory_tree,
@@ -95,10 +95,15 @@ def resolve_job_execution(
     previous = point_records._latest_successful_point(str(job["id"]), vm_id, str(job.get("repo_id") or "") or None)
     if previous is None:
         return "ActiveFull", "FirstRun"
+    mode = job_backup_mode(job)
+    if mode == "full":
+        return "ActiveFull", "FullMode"
     if point_records._encryption_differs_from_point(job, previous):
         return "ActiveFull", "EncryptionKeyChanged"
     if point_records._chain_base_mismatches(str(job["id"]), vm_id, str(job.get("repo_id") or "") or None):
         return "ActiveFull", "ChainBaseMismatch"
+    if mode == "differential" and not _differential_base_usable(previous):
+        return "ActiveFull", "DifferentialBaseMissing"
     if scheduled_type == "ActiveFull":
         return "ActiveFull", "ActiveFullSchedule"
     if scheduled_type == "SyntheticFull":
@@ -106,7 +111,7 @@ def resolve_job_execution(
             return "ActiveFull", "RepositorySyntheticUnsupportedEscalatedToActive"
         return "SyntheticFull", "SyntheticFullSchedule"
     if scheduled_type == "Incremental":
-        return "Incremental", "StandardIncremental"
+        return _standard_execution(job)
     active_match = schedules.schedule_today_matches_days(job, list(job.get("active_full_days") or []), now=current)
     synthetic_match = schedules.schedule_today_matches_days(job, list(job.get("synthetic_full_days") or []), now=current)
     if active_match and synthetic_match:
@@ -117,7 +122,24 @@ def resolve_job_execution(
         if repository and not repository_records.repository_supports_synthetic(repository):
             return "ActiveFull", "RepositorySyntheticUnsupportedEscalatedToActive"
         return "SyntheticFull", "SyntheticFullWindow"
-    return "Incremental", "StandardIncremental"
+    return _standard_execution(job)
+
+
+def _standard_execution(job: dict[str, Any]) -> tuple[str, str]:
+    """An ordinary run between two fulls. A differential is an Incremental too: it builds on another restore point."""
+    return "Incremental", "StandardDifferential" if job_backup_mode(job) == "differential" else "StandardIncremental"
+
+
+def _differential_base_usable(previous: dict[str, Any]) -> bool:
+    """Whether the full backup under the newest restore point can still tell what changed since it.
+
+    A Hyper-V VM keeps the change tracking position of a backup only as long as its reference point: a job that was
+    incremental until now has removed the one of its full.
+    """
+    from python.srv.services import reference_points
+
+    base = point_records.chain_base(previous)
+    return base is not None and reference_points.keeps_position(base)
 
 
 def execution_phases(execution_type: str, execution_reason: str) -> list[tuple[str, str]]:
@@ -148,12 +170,12 @@ def refresh_queued_backup_decision(task: dict[str, Any]) -> dict[str, Any]:
             return task
         execution_type, execution_reason = resolve_job_execution(job, vm_id=vm_id, force_full=False)
         if execution_type == "SyntheticFull":
-            execution_type, execution_reason = "Incremental", "StandardIncremental"
+            execution_type, execution_reason = _standard_execution(job)
         return _record_refreshed_decision(task, parameters, (queued_type, queued_reason), (execution_type, execution_reason))
     if queued_reason == "FirstRun" and has_point:
         execution_type, execution_reason = resolve_job_execution(job, vm_id=vm_id, force_full=False)
         if execution_type == "SyntheticFull":
-            execution_type, execution_reason = "Incremental", "StandardIncremental"
+            execution_type, execution_reason = _standard_execution(job)
     elif queued_type in {"Incremental", "SyntheticFull"} and not has_point:
         execution_type, execution_reason = "ActiveFull", "FirstRun"
     else:
@@ -201,9 +223,7 @@ def _record_refreshed_decision(
             "resolved_backup_type": execution_type,
             "resolved_backup_reason": execution_reason,
             "backup_mode_request": "full" if execution_type in {"ActiveFull", "SyntheticFull"} else "auto",
-            "incremental": execution_type == "Incremental",
-            "synthetic_full": execution_type == "SyntheticFull",
-            "active_full": execution_type == "ActiveFull",
+            **session_mode_flags(JOBS.get(str(task.get("job_id") or "")), execution_type),
         }
     )
     task["parameters"] = parameters
@@ -242,6 +262,10 @@ def bind_backup_parent(task: dict[str, Any]) -> dict[str, Any]:
         previous = point_records._latest_successful_point(
             job_id, str(task.get("resource_external_id") or ""), str(job.get("repo_id") or "") or None
         )
+        # A differential reads what changed since the chain's full. Proxmox VE only tells what changed since the last
+        # backup, so its plugin continues from the newest point and merges the changes before it stores them.
+        if previous is not None and parameters.get("differential") and not _vm_checked_by_plugin(task):
+            previous = point_records.chain_base(previous) or previous
     if previous is not None:
         from python.srv.services import session_manifests
 
@@ -291,9 +315,7 @@ def _create_backup_session(
             "resolved_backup_type": execution_type,
             "resolved_backup_reason": execution_reason,
             "backup_mode_request": "full" if execution_type in {"ActiveFull", "SyntheticFull"} else "auto",
-            "incremental": execution_type == "Incremental",
-            "synthetic_full": execution_type == "SyntheticFull",
-            "active_full": execution_type == "ActiveFull",
+            **session_mode_flags(job, execution_type),
         }
     )
     for key in disk_transport.SESSION_KEYS:

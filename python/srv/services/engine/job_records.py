@@ -22,6 +22,7 @@ from python.srv.services import config_backups
 from python.srv.services.inventory_backup import job_settings as inventory_backup_settings
 from python.srv.services.file_backup import job_settings as file_backup_settings
 from python.srv.services.api_errors import api_error
+from python.srv.services.backup_mode import job_backup_mode, parse_job_backup_mode
 from python.srv.services.engine import (
     common,
     replication_settings,
@@ -537,7 +538,11 @@ def job_effective_policy(job: dict[str, Any]) -> dict[str, Any]:
         "synthetic_full_schedule": schedules._schedule_dto(job.get("synthetic_full_schedule")),
         "active_overrides_synthetic": True,
         "synthetic_requires_repository_support": True,
-        "default": {"type": "Incremental", "reason": "StandardIncremental"},
+        "default": {
+            "full": {"type": "ActiveFull", "reason": "FullMode"},
+            "incremental": {"type": "Incremental", "reason": "StandardIncremental"},
+            "differential": {"type": "Incremental", "reason": "StandardDifferential"},
+        }[job_backup_mode(job)],
     }
 
 
@@ -668,7 +673,43 @@ def _has_full_backup_schedule(schedule: Any, legacy_days: Any) -> bool:
     return bool(legacy_days)
 
 
+def apply_backup_mode(job: dict[str, Any], payload: dict[str, Any]) -> bool:
+    """Take a request's backup_mode into a backup job; answers whether it names one.
+
+    A job that makes a full backup every time has no use for the schedules of further fulls: they go when the job
+    becomes one, and a request that sets one is refused.
+    """
+    given = payload.get("backup_mode") not in (None, "")
+    if given:
+        try:
+            job["backup_mode"] = parse_job_backup_mode(payload["backup_mode"])
+        except ValueError as exc:
+            raise api_error(422, "invalid_job", str(exc), backup_mode=payload["backup_mode"]) from None
+    if job_backup_mode(job) != "full":
+        return given
+    asked = [
+        key
+        for schedule_key, days_key, _next_run_key in EXECUTION_SCHEDULE_FIELDS
+        for key in (schedule_key, days_key, f"{days_key}_csv", _execution_schedule_state_key(schedule_key))
+        if payload.get(key) and not (isinstance(payload[key], dict) and payload[key].get("enabled") is False)
+        and str(payload[key]).strip().lower() not in {"none", "manual"}
+    ]
+    common._ensure(
+        not asked,
+        422,
+        "invalid_job",
+        f"{', '.join(asked)} do not apply to a job whose backup mode is full: every one of its backups is a full",
+    )
+    for schedule_key, days_key, next_run_key in EXECUTION_SCHEDULE_FIELDS:
+        job[schedule_key], job[days_key], job[next_run_key] = None, [], None
+    return given
+
+
 def _ensure_full_backup_schedule(job: dict[str, Any]) -> None:
+    """A job that names no backup mode needs a schedule of further fulls. One that names its mode chose what its chain
+    looks like: one full and then only incrementals is a choice, and its chain grows until a full is run by hand."""
+    if job.get("backup_mode"):
+        return
     enabled = any(
         _has_full_backup_schedule(job.get(schedule_key), job.get(days_key))
         for schedule_key, days_key, _next_run_key in EXECUTION_SCHEDULE_FIELDS

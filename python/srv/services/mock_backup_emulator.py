@@ -102,8 +102,11 @@ class MockBackupEmulator:
                 resolved_backup_type = "Incremental" if backup_mode == "incremental" else "ActiveFull"
             if not resolved_backup_reason:
                 resolved_backup_reason = "StandardIncremental" if backup_mode == "incremental" else "FirstRun"
-            result["backup_mode"] = backup_mode
-            result["incremental"] = backup_mode == "incremental"
+            differential = backup_mode == "incremental" and bool(parameters.get("differential"))
+            result["backup_mode"] = "differential" if differential else backup_mode
+            result["incremental"] = backup_mode == "incremental" and not differential
+            result["differential"] = differential
+            result["parent_point_id"] = parameters.get("parent_point_id")
             result["resolved_backup_type"] = resolved_backup_type
             result["resolved_backup_reason"] = resolved_backup_reason
             size_bytes = self._pick_size_bytes(task, backup_mode)

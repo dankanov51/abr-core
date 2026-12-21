@@ -72,6 +72,18 @@ class WhatIsNeededTests(_Catalogs):
 
         self.assertEqual([document["reference_point_id"] for document in stale[("inv-1", "vm-1")]], ["rp-1", "rp-2"])
 
+    def test_a_differential_job_needs_that_of_its_newest_full_as_well(self) -> None:
+        JOBS["job-1"]["backup_mode"] = "differential"
+        self.backed_up(
+            _point("p1", "rp-1", full_backup=True), _point("p2", "rp-2"), _point("p3", "rp-3", full_backup=True), _point("p4", "rp-4"),
+            _point("p5", "rp-5"),
+        )
+
+        stale = reference_points.unneeded()
+
+        self.assertEqual([document["reference_point_id"] for document in stale[("inv-1", "vm-1")]], ["rp-1", "rp-2", "rp-4"])
+        self.assertTrue(reference_points.keeps_position(BACKUPS["p3"]))
+
     def test_a_deleted_job_needs_none(self) -> None:
         self.backed_up(_point("p1", "rp-1"))
         del JOBS["job-1"]

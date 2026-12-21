@@ -3291,12 +3291,12 @@ def run_vcenter_backup(
             resolved_backup_type = str(
                 parameters.get("resolved_backup_type")
                 or existing_result.get("resolved_backup_type")
-                or ("Incremental" if incremental else "ActiveFull")
+                or ("Incremental" if incremental or differential else "ActiveFull")
             )
             resolved_backup_reason = str(
                 parameters.get("resolved_backup_reason")
                 or existing_result.get("resolved_backup_reason")
-                or ("StandardIncremental" if incremental else "FirstRun")
+                or ("StandardIncremental" if incremental else "StandardDifferential" if differential else "FirstRun")
             )
             if incremental_full_fallback_used:
                 # The backup tool had no working incremental (.abr) path and fell
@@ -3310,7 +3310,7 @@ def run_vcenter_backup(
             if vm_config_changed_full_required:
                 resolved_backup_type = "ActiveFull"
                 resolved_backup_reason = "VmConfigurationChanged"
-            if encryption_rotated and not incremental:
+            if encryption_rotated and not (incremental or differential):
                 resolved_backup_type = "ActiveFull"
                 resolved_backup_reason = "EncryptionKeyChanged"
             if resolved_backup_type != "Incremental":
@@ -3326,7 +3326,7 @@ def run_vcenter_backup(
                         "own; the backup is failed instead of being recorded as a full backup"
                     )
             base_point_id = (
-                str(parameters.get("parent_point_id") or "") or None
+                str((parent_point or {}).get("id") or parameters.get("parent_point_id") or "") or None
                 if parent_manifest is not None and resolved_backup_type == "Incremental"
                 else None
             )

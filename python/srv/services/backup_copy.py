@@ -320,9 +320,10 @@ def plan_copy(job: dict[str, Any], vm_id: str, *, requested_type: str = "Increme
     )
     if continues:
         start = next(index for index, point in enumerate(segment) if point.get("id") == copied_id) + 1
-        points = segment[start : target_index + 1]
+        wanted = {str(point.get("id") or "") for point in point_records.needed_points(segment[: target_index + 1])}
+        points = [point for point in segment[start : target_index + 1] if str(point.get("id") or "") in wanted]
     else:
-        points = segment[: target_index + 1]
+        points = point_records.needed_points(segment[: target_index + 1])
         if str(points[0].get("execution_type") or "") not in FULL_EXECUTION_TYPES:
             return None
 
@@ -669,7 +670,9 @@ def _disk_entry(merge: dict[str, Any], result: dict[str, Any], **extra: Any) -> 
             "parent_path": "",
             "change_id": str(merge["newest"].get("change_id") or merge["newest"].get("next_change_id") or "").strip(),
             "previous_change_id": (
-                "" if merge.get("starts_full") else str(first.get("previous_change_id") or "").strip()
+                ""
+                if merge.get("starts_full") or merge.get("since_full")
+                else str(first.get("previous_change_id") or "").strip()
             ),
             "utility_change_id": "",
         }
@@ -727,6 +730,8 @@ def _copy_once(
     merges = disks_of_newest(points, build_disk_merges(points))
     for merge in merges:
         merge["kind"] = kind
+        # A differential's position is that of its full, which is not what the copy before this one ended at.
+        merge["since_full"] = bool(points[0].get("differential"))
         first_identity = merge["identity"]
         merge["first"] = next(
             (

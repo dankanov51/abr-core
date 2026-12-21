@@ -17,6 +17,7 @@ from python.srv.services import backup_retries, config_backups
 from python.srv.services.inventory_backup import job_settings as inventory_backup_settings
 from python.srv.services.file_backup import job_settings as file_backup_settings
 from python.srv.services.backup_copy import copy_job_view
+from python.srv.services.backup_mode import job_backup_mode
 from python.srv.services.engine import (
     common,
     inventory_admin,
@@ -101,6 +102,7 @@ def job_to_dto(job: dict[str, Any]) -> dict[str, Any]:
         "config_backup": config_backups.config_backup_view(normalized) if normalized["job_type"] == config_backups.JOB_TYPE else None,
         "inventory_backup": inventory_backup_settings.inventory_backup_view(normalized) if normalized["job_type"] == inventory_backup_settings.JOB_TYPE else None,
         "file_backup": file_backup_settings.file_backup_view(normalized) if normalized["job_type"] == file_backup_settings.JOB_TYPE else None,
+        "backup_mode": job_backup_mode(normalized) if normalized["job_type"] == "backup" else None,
         "schedule": schedules._schedule_dto(normalized.get("schedule")),
         "schedule_summary": normalized.get("schedule_summary"),
         "enabled": bool(normalized.get("enabled")),

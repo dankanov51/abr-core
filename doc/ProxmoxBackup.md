@@ -248,6 +248,14 @@ of it fail and name the new VM's SMBIOS uuid next to the one the job's last rest
 the deleted VM's chain: back the new VM up with a job of its own. The deleted VM's restore points stay restorable. A VM
 restored in place keeps its SMBIOS uuid, and its job goes on as before.
 
+**Backup mode.** A job makes a full backup every time, a full and then incrementals, or a full and then differentials
+(`backup_mode`). PVE clears a disk's bitmap with every backup, so it only tells what changed since the last one. For a
+differential vzdump writes these changes as `staged-<drive>` into the session's folder, and the backup server merges them
+with the previous differential into the disk's backup, then removes the staged one. The merge reads the previous
+differential from the repository and needs room for the staged changes until it is done; Object Lock holds only the merged
+backup. The first differential after a full needs no merge. A disk added or resized since the full makes the next backup a
+full.
+
 **Full and incremental.** The first backup is a full, the following ones incrementals, with active and synthetic full
 backups on their own schedules, as for the other platforms. PVE keeps a disk's dirty bitmap only while the VM runs, so
 one disk can be backed up in full within an incremental session:

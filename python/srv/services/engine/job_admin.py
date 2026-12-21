@@ -273,15 +273,17 @@ def edit_job_record(job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         with CATALOG_LOCK:
             replication_settings.keep_run_state(updated)
             return _finish_job_edit(updated, payload, changed, was_enabled)
-    backup_only = [key for key in ("inventory", "inventory_id") if payload.get(key) is not None]
+    backup_only = [key for key in ("inventory", "inventory_id", "backup_mode") if payload.get(key) is not None]
     common._ensure(
         updated["job_type"] == "backup" or not backup_only,
         422,
         "invalid_job",
-        f"{', '.join(backup_only)} apply to backup jobs only: backup copy job {updated.get('name')} reads the VMs of its sources",
+        f"{', '.join(backup_only)} apply to backup jobs only: backup copy job {updated.get('name')} reads the VMs and the "
+        "backups of its sources",
     )
     vm_warnings: list[str] = []
     if updated["job_type"] == "backup":
+        changed = job_records.apply_backup_mode(updated, payload) or changed
         if "repo" in payload or "repo_id" in payload:
             repository = repository_records.resolve_repository(name=payload.get("repo"), record_id=payload.get("repo_id"))
             updated["repo_id"] = repository["id"]

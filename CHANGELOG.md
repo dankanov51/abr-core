@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Backup modes of a backup job (`backup_mode`, `abr job create` and `job edit --backup-mode`): **full** makes every
+  backup a full one, **incremental** one full and then what changed since the previous backup, **differential** one full
+  and then what changed since that full, for VMware, Hyper-V and Proxmox VE. A job that names its mode needs no schedule
+  of further fulls; one that names none is incremental and needs one, as before. Retention removes expired
+  differentials one by one; synthetic fulls, backup copies and replicas read only the full and the newest differential.
 - The inventory source "Windows Client / Server", first stage: backup agents on Windows clients and servers sign up
   with the server and report their machine and volumes. The console takes a registration token (valid 1 to 30 days,
   for any number of machines) with the `msiexec` line that installs and signs up the agent, and downloads the agent's

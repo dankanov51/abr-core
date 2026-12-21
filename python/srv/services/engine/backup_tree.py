@@ -345,7 +345,7 @@ def _finalize_backup_tree_node(node: dict[str, Any]) -> dict[str, Any]:
 
     if node["kind"] in {"backup_chain", "protected_object"} and children:
         point_types = {str(child.get("backup_type") or "") for child in children if child.get("backup_type")}
-        node["backup_type"] = "incremental" if "incremental" in point_types else "full" if point_types else None
+        node["backup_type"] = next((kind for kind in ("incremental", "differential", "full") if kind in point_types), None)
     else:
         node["backup_type"] = None
 
@@ -382,13 +382,14 @@ def list_backup_tree() -> list[dict[str, Any]]:
         protected_object_name = str(chain.get("vm", {}).get("name") or chain.get("vm_name") or latest_point.get("vm_name") or "") or None
         backup_id = str(chain.get("id") or latest_point.get("chain_id") or "")
         backup_name = str(chain.get("name") or "")
-        backup_type = "incremental" if any(point_records._restore_point_type(point) == "incremental" for point in restore_points) else "full"
+        point_types = {point_records._restore_point_type(point) for point in restore_points}
+        backup_type = next(kind for kind in ("incremental", "differential", "full") if kind in point_types)
 
         repository_label = repository_name or repository_id or "Unassigned Repository"
         inventory_label = inventory_name or inventory_id or "Unassigned Inventory"
         job_label = job_name or job_id or "Unknown Job"
         protected_object_label = protected_object_name or protected_object_id or "Unknown Protected Object"
-        chain_label = "Incremental chain" if backup_type == "incremental" else "Full chain" if backup_type == "full" else "Backup chain"
+        chain_label = f"{backup_type.capitalize()} chain"
 
         repository_node = _ensure_backup_tree_child(
             root,

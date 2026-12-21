@@ -137,6 +137,7 @@ REPLICATION_HIDDEN_KEYS = frozenset(
     {
         "storage_layout",
         "retention_days",
+        "backup_mode",
         "retention_min_fulls",
         "verify_schedule",
         "verify_whole_chain_every",
@@ -640,6 +641,21 @@ class JobCommands:
         schedule_state = parser.add_mutually_exclusive_group()
         schedule_state.add_argument("--enabled", action="store_true", help="Enable the schedule")
         schedule_state.add_argument("--disabled", action="store_true", help="Disable the schedule")
+        if not for_copy:
+            parser.add_argument(
+                "--backup-mode",
+                dest="backup_mode",
+                choices=("full", "incremental", "differential"),
+                help=(
+                    "What the job's backups hold after the first full one: full makes every backup a full one, "
+                    "incremental the changes since the previous backup, differential the changes since the last full. "
+                    + (
+                        "It counts from the next run."
+                        if editing
+                        else "With it a schedule of further full backups is optional; without it the job is incremental and needs one."
+                    )
+                ),
+            )
         parser.add_argument("--description", help="Job description")
         parser.add_argument("--retention-days", type=int, default=retention_default, help="Operational retention in days")
         parser.add_argument(

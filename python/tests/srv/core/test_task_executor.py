@@ -3001,11 +3001,11 @@ class TaskExecutorTests(unittest.TestCase):
                 with patch("python.srv.plugins.vcenter.vcenter_backup.run_capped", side_effect=fake_run):
                     result = run_task(task)
 
-        self.assertEqual(result["status"], "failed")
-        self.assertIn(
-            "would hold only the changes since the previous backup for Hard disk 1",
-            result["result"]["message"],
-        )
+        self.assertEqual(result["status"], "completed", result["result"])
+        self.assertEqual(result["result"]["resolved_backup_type"], "Incremental")
+        self.assertEqual(result["result"]["resolved_backup_reason"], "StandardDifferential")
+        self.assertEqual(result["result"]["parent_point_id"], "point-full")
+        self.assertTrue(result["result"]["differential"])
         command = recorded_commands[0]
         self.assertEqual(command[command.index("--type") + 1], "incremental")
         self._assert_abr_mode_file(command)

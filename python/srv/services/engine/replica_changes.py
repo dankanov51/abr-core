@@ -17,6 +17,7 @@ from python.srv.plugins.vcenter.disk_transport import (
 )
 from python.srv.services.api_errors import ApiError
 from python.srv.services.engine import (
+    point_records,
     replica_leftovers,
     replication_session,
     replication_settings,
@@ -208,6 +209,9 @@ def _layers_since(
     ids = [str(layer.get("point_id") or "") for layer in layers]
     if replica_point_id in ids:
         return layers[ids.index(replica_point_id) + 1 :]
+    since_full = _differential_since(layers, ids, replica_point_id)
+    if since_full is not None:
+        return since_full
     if not layers or ids[0] in seen:
         return None
     merged_into = _synthetic_source(ids[0], disk, disk_index, repository, encryption_key)
@@ -217,6 +221,34 @@ def _layers_since(
     if earlier is None or not all(_available(_backup_point_by_id(str(layer.get("point_id") or ""))) for layer in earlier):
         return None
     return earlier + layers[1:]
+
+
+def _differential_since(
+    layers: list[dict[str, Any]], ids: list[str], replica_point_id: str
+) -> list[dict[str, Any]] | None:
+    """The layers that bring a replica from a point of the same chain that they do not hold to their end, or None.
+
+    The replica holds the full both build on and what changed until its point. A later differential holds everything
+    that changed since that full, so writing it over the replica covers all of the replica's own changes too.
+    """
+    from python.srv.plugins.vcenter.vcenter_restore import _backup_point_by_id
+
+    replica_point = _backup_point_by_id(replica_point_id)
+    if replica_point is None:
+        return None
+    if len(layers) < 2 or layers[0].get("store_mode") == "incremental":
+        return None
+    differential = _backup_point_by_id(ids[1]) or {}
+    base = point_records.chain_base(replica_point)
+    if (
+        not differential.get("differential")
+        or base is None
+        or base["id"] != ids[0]
+        or str(differential.get("parent_point_id") or "") != ids[0]
+        or str(differential.get("created_at") or "") <= str(replica_point.get("created_at") or "")
+    ):
+        return None
+    return layers[1:]
 
 
 def _synthetic_source(

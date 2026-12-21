@@ -89,6 +89,7 @@ JOB_FIELDS = (
     "repo_id",
     "repo_name",
     "schedule",
+    "backup_mode",
     "active_full_schedule",
     "synthetic_full_schedule",
     "active_full_days",

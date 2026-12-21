@@ -475,6 +475,8 @@ class JobService:
         if description:
             payload["description"] = description
         payload.update(schedule_fields)
+        if getattr(args, "backup_mode", None):
+            payload["backup_mode"] = args.backup_mode
         if getattr(args, "retention_min_fulls", None) is not None:
             payload["retention_min_fulls"] = int(args.retention_min_fulls)
         if getattr(args, "verify_whole_chain_every", None) is not None:
@@ -516,6 +518,7 @@ class JobService:
     BACKUP_ONLY_FLAGS = (
         ("inventory", "--inventory"),
         ("inventory_id", "--inventory-id"),
+        ("backup_mode", "--backup-mode"),
         ("on_quiesce_failure", "--on-quiesce-failure"),
         ("vsphere_transport", "--transport"),
         ("guest_consistency", "--guest-consistency"),
@@ -786,6 +789,8 @@ class JobService:
                 raise ValueError("job edit requires at least one VM when --vm, --vms, or --objects is provided")
             payload["vms"] = vm_tokens
 
+        if getattr(args, "backup_mode", None):
+            payload["backup_mode"] = args.backup_mode
         if getattr(args, "retention_days", None) is not None:
             payload["retention_days"] = int(args.retention_days)
         if getattr(args, "retention_min_fulls", None) is not None:

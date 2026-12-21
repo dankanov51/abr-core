@@ -285,6 +285,14 @@ it turns into a full during the run (`IncrementalFallbackToFull`). A chain an
 older server started in a folder named after the VM continues there until its
 next planned full.
 
+A job's backup mode decides how it goes on after the first full: with a full
+every time, with incrementals, or with differentials. A differential asks the
+VM what changed since the reference point of the chain's full, which the server
+keeps on the VM next to the newest one while the job is differential. Without
+it, as after switching from incremental, the next backup is a full
+(`DifferentialBaseMissing`); so it is when a disk was added or resized, since
+every differential would hold that disk whole.
+
 An incremental backs up in full only the disks that need it, each with a
 warning in the session, and goes on incrementally with the others:
 

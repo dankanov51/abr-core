@@ -393,7 +393,8 @@ class JobDTO(_LenientModel):
     )
     config_backup: DocObject = Field(default=None, description="Config-backup jobs only: the repositories the configuration backup goes into, whether the password is set (it is never shown), the names of the two copies kept, and the outcome per repository of the last run")
     inventory_backup: DocObject = Field(default=None, description="Inventory-backup jobs only: the inventory, the repositories, whether the password is set (it is never shown), whether a recovery key is in use, the number of backups kept, and the outcome per repository of the last run")
-    file_backup: DocObject = Field(default=None, description="File-backup jobs only: the agent, the repository, the folders and exclusions, the number of backups kept, and the last run's backup")
+    file_backup: DocObject = Field(default=None, description="File-backup jobs only: the agent, the repository, the folders and exclusions, the backup mode, the number of backups kept, and the last run's backup")
+    backup_mode: DocStrOrNull = Field(default=None, description="Backup jobs only: full, incremental or differential")
     new_recovery_key: DocStr = Field(default=None, description="Inventory-backup jobs only, in the answer of the request that made it: the recovery key, shown this once and kept nowhere")
     replication: DocObject = Field(default=None, description="Replication jobs only: source job and VM, target environment, host, datastore, network map, replica name, run_after_source, the replica: its VM, the restore point it is at and the time of the last successful update, and run_pending with pending_trigger (what asked for the next run and since when) when a trigger arrived while a run was going")
     schedule: ScheduleDTO | DocObject = None
@@ -957,7 +958,8 @@ class RestorePointDTO(_LenientModel):
     consistency_reason: DocStr = None
     restore_point_id: DocStr = None
     backup_id: DocStr = None
-    point_type: DocStr = None
+    point_type: DocStr = Field(default=None, description="full, incremental or differential; the execution_type of a differential is Incremental")
+    differential: DocBool = Field(default=None, description="The point holds what changed since the full backup of its chain, and needs only that full to be restored")
     available: DocBool = None
     consistency_state: DocStr = None
     job_id: DocStr = None
@@ -1198,6 +1200,13 @@ FULL_SCHEDULE_STATE_EDIT = (
     "true or false switches that full schedule on or off and keeps its settings; the state it already has answers 200 "
     "without moving its next run; true or false for a schedule the job does not have, and the request does not give, "
     f"answers 422; {OMITTED_KEEPS}"
+)
+BACKUP_MODE = (
+    "full: every backup is a full one. incremental: one full, then what changed since the previous backup. differential: "
+    "one full, then what changed since that full"
+)
+FILE_BACKUP_FULL_EVERY = (
+    "after how many days an incremental or differential job makes a new full backup, 1 to 3650; 0: only the first is one"
 )
 LEGACY_FULL_DAYS = "Older form of the full schedule: weekdays (mon..sun) at the base schedule's time; prefer the *_full_schedule object"
 S3_PATH_STYLE = (
@@ -1454,6 +1463,7 @@ class CreateJobRequest(_LenientModel):
     retention_days: RawInt | None = None
     retention_min_fulls: RawInt | None = Field(default=None, description="How many of the newest full backups of each VM, with their incrementals, retention keeps whatever their age; 0 to 100, 0 keeps none beyond retention_days; null or omitted: 2")
     gfs: Annotated[SkipValidation[GfsRequest] | None, _checked_booleans(GfsRequest)] = None
+    backup_mode: LaxStr | None = Field(default=None, description=f"{BACKUP_MODE}. null or omitted: incremental, and the job then needs a schedule of further full backups")
     active_full_days: list[Any] | LaxStr | None = Field(default=None, description=LEGACY_FULL_DAYS)
     active_full_days_csv: LaxStr | None = Field(default=None, description=LEGACY_FULL_DAYS)
     synthetic_full_days: list[Any] | LaxStr | None = Field(default=None, description=LEGACY_FULL_DAYS)
@@ -1610,7 +1620,9 @@ class CreateFileBackupJobRequest(_LenientModel):
     excludes: list[LaxStr] | LaxStr | None = Field(default=None, description="Names or paths left out, with * and ? as wildcards, such as *.tmp")
     repo: LaxStr | None = Field(default=None, description="The repository's name: a local, SMB or S3 one")
     repo_id: LaxStr | None = Field(default=None, description="The repository's ID")
-    keep: RawInt | None = Field(default=None, description="How many backups of the job to keep, 1 to 3650; 14 when omitted")
+    keep: RawInt | None = Field(default=None, description="How many backups of the job to keep, 1 to 3650; 14 when omitted. The backups these build on are kept too")
+    backup_mode: LaxStr | None = Field(default=None, description=f"{BACKUP_MODE}. null or omitted: full")
+    full_every_days: RawInt | None = Field(default=None, description=f"{FILE_BACKUP_FULL_EVERY}; null or omitted: 0")
     schedule: Annotated[SkipValidation[ScheduleRequest] | LaxStr | None, _checked_booleans(ScheduleRequest)] = Field(default=None, description="When the files are backed up; null or omitted: daily at 22:00")
     enabled: LaxBool | None = Field(default=None, description="false makes the job disabled; null or omitted: true")
     description: LaxStr | None = None
@@ -1626,6 +1638,8 @@ class UpdateJobRequest(_LenientModel):
     gfs_monthly: RawInt | None = None
     gfs_yearly: RawInt | None = None
     gfs_enabled: LaxBool | None = Field(default=None, description=f"false suspends GFS protection and keeps the counts, true resumes it; {OMITTED_KEEPS}")
+    backup_mode: LaxStr | None = Field(default=None, description=f"Backup and file-backup jobs only: {BACKUP_MODE}. It counts from the next run; {OMITTED_KEEPS}")
+    full_every_days: RawInt | None = Field(default=None, description=f"File-backup jobs only: {FILE_BACKUP_FULL_EVERY}")
     active_full_days: list[Any] | LaxStr | None = Field(default=None, description=LEGACY_FULL_DAYS)
     synthetic_full_days: list[Any] | LaxStr | None = Field(default=None, description=LEGACY_FULL_DAYS)
     active_full_schedule: Annotated[SkipValidation[ScheduleRequest] | LaxStr | None, _checked_booleans(ScheduleRequest)] = None
