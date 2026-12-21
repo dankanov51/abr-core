@@ -47,6 +47,8 @@ _IMMUTABILITY_RANKS = {"none": 0, "governance": 1, "compliance": 2}
 IMMUTABILITY_PROBE_FOLDER = ".abr-immutability-probe"
 # The folder of a repository that holds its inventory backups, which no session is in
 INVENTORY_BACKUP_FOLDER = ".abr-inventory"
+# The folder of a repository that holds the file backups of Windows agents, which no session is in
+FILE_BACKUP_FOLDER = ".abr-files"
 IMMUTABILITY_PROBE_NAME_PREFIX = "immutability-probe-"
 _IMMUTABILITY_PROBE_CLOCK_MARGIN_SECONDS = 3600
 _IMMUTABILITY_PROBE_UNDATED_SWEEP_LIMIT = 3
@@ -241,6 +243,14 @@ def inventory_backup_folder(repository: dict[str, Any]) -> str:
     if is_s3_repository(repository):
         return join_s3_prefix(root, INVENTORY_BACKUP_FOLDER)
     return f"{root.rstrip('/')}/{INVENTORY_BACKUP_FOLDER}"
+
+
+def file_backup_folder(repository: dict[str, Any]) -> str:
+    """The folder of a repository's agent file backups as the disk tool takes it: a folder, or a key prefix."""
+    root = repository_root(repository)
+    if is_s3_repository(repository):
+        return join_s3_prefix(root, FILE_BACKUP_FOLDER)
+    return f"{root.rstrip('/')}/{FILE_BACKUP_FOLDER}"
 
 
 # Repositories that are a folder of the appliance: a local one, or an SMB one,

@@ -389,15 +389,27 @@ def authenticate(agent_id: str | None, key: str | None) -> dict[str, Any]:
 
 
 def heartbeat(record: dict[str, Any], payload: dict[str, Any], *, address: str | None = None) -> dict[str, Any]:
-    """Stores what the agent reports about its machine and answers when to report again and the work it has.
-    Backup and restore orders follow in the next stage; until then the list is always empty."""
+    """Stores what the agent reports about its machine and answers when to report again and the work it has: the
+    orders of the file-backup sessions waiting for it."""
+    from python.srv.services.file_backup import orders as file_backup_orders
+
     report = _machine_report(payload)
     with CATALOG_LOCK:
         current = AGENTS.get(record["id"])
         if current is None:
             authenticate(None, None)  # removed since the request was authenticated: refused the same way
         persist_agent({**current, **report, "last_seen_at": _iso(_now()), "address": address or current.get("address") or ""})
-    return {"poll_seconds": POLL_SECONDS, "orders": []}
+    return {"poll_seconds": POLL_SECONDS, "orders": file_backup_orders.orders_for(record["id"])}
+
+
+def touch(record: dict[str, Any]) -> None:
+    """Note that the agent was heard from, as while it sends a backup and does not report in."""
+    with CATALOG_LOCK:
+        current = AGENTS.get(record["id"])
+        last_seen = _parse((current or {}).get("last_seen_at"))
+        now = _now()
+        if current is not None and (last_seen is None or (now - last_seen).total_seconds() >= POLL_SECONDS / 2):
+            persist_agent({**current, "last_seen_at": _iso(now)})
 
 
 def install_command(server_url: str, token: str, thumbprint: str | None) -> str:

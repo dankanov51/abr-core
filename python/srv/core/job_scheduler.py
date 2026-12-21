@@ -20,6 +20,7 @@ from python.srv.services import (
     notification_detectors,
 )
 from python.srv.services.inventory_backup import job_settings as inventory_backup_settings
+from python.srv.services.file_backup import job_settings as file_backup_settings
 from python.srv.services.backup_copy import (
     create_copy_sessions,
     has_no_source_left,
@@ -260,6 +261,9 @@ class JobScheduler:
             if inventory_backup_settings.is_inventory_backup_job(job):
                 self._dispatch_inventory_backup(job, now)
                 continue
+            if file_backup_settings.is_file_backup_job(job):
+                self._dispatch_file_backup(job, now)
+                continue
             if not self._is_supported_backup_job(job):
                 continue
 
@@ -404,6 +408,11 @@ class JobScheduler:
         from python.srv.services.inventory_backup import job as inventory_backup_job
 
         self._dispatch_catalog_job(job, now, inventory_backup_job.create_inventory_backup_session, "Inventory-backup")
+
+    def _dispatch_file_backup(self, job: dict[str, Any], now: datetime) -> None:
+        from python.srv.services.file_backup import job as file_backup_job
+
+        self._dispatch_catalog_job(job, now, file_backup_job.create_file_backup_session, "File-backup")
 
     def _dispatch_catalog_job(self, job: dict[str, Any], now: datetime, create_session: Any, label: str) -> None:
         """Start a job that has one session and no VM of its own, once for each due slot."""

@@ -16,6 +16,7 @@ from python.srv.core.mongo_db_wrapper import (
 from python.srv.core.utils import utc_now
 from python.srv.services import backup_retries, catalog_events, config_backups
 from python.srv.services.inventory_backup import job_settings as inventory_backup_settings
+from python.srv.services.file_backup import job_settings as file_backup_settings
 from python.srv.services.api_errors import ApiError, api_error
 from python.srv.services.backup_copy import (
     apply_copy_settings,
@@ -209,6 +210,24 @@ def edit_job_record(job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
             # Shown once: nothing keeps it but the administrator
             answer["new_recovery_key"] = new_recovery_key
         return answer
+    if updated["job_type"] == file_backup_settings.JOB_TYPE:
+        from python.srv.services.file_backup import job as file_backup_job
+
+        foreign = sorted(
+            key
+            for key, value in payload.items()
+            if value is not None and key not in file_backup_settings.EDITABLE_FIELDS
+        )
+        common._ensure(
+            not foreign,
+            422,
+            "invalid_job",
+            f"{', '.join(foreign)} do not apply to file-backup job {updated.get('name')}: it takes a schedule, its "
+            "repository, the folders, the exclusions and the number of backups to keep",
+        )
+        settings_changed = file_backup_job.apply_file_backup_settings(updated, payload, creating=False)
+        with CATALOG_LOCK:
+            return _finish_job_edit(updated, payload, settings_changed or changed, was_enabled)
     if any(key in payload and (key == "verify_schedule" or payload[key] is not None) for key in VERIFY_SETTING_KEYS):
         common._ensure(
             updated["job_type"] in BACKUP_KEEPING_JOB_TYPES,

@@ -24,6 +24,7 @@ from .schemas import (
     CreateBackupCopyJobRequest,
     CreateConfigBackupJobRequest,
     CreateCopyJobRequest,
+    CreateFileBackupJobRequest,
     CreateInventoryBackupJobRequest,
     CreateJobRequest,
     CreateReplicationJobRequest,
@@ -81,6 +82,14 @@ def create_inventory_backup_job(
     """
     rbac.require(session, "job.create")
     return job_create.create_inventory_backup_job(unset_excluded(payload))
+
+
+def create_file_backup_job(
+    payload: CreateFileBackupJobRequest = Body(default_factory=CreateFileBackupJobRequest),
+) -> JobDTO:
+    """A job that has the backup agent of a Windows machine back up folders into one repository on its schedule,
+    daily at 22:00 unless it says otherwise."""
+    return job_create.create_file_backup_job(unset_excluded(payload))
 
 
 def list_jobs() -> JobList:
@@ -151,6 +160,7 @@ register(router, [
     ("/config-backup", create_config_backup_job, ["POST"], "system.export"),
     # Its backups hold a cluster's keys under a password of the caller, so it takes the right to open them
     ("/inventory-backup", create_inventory_backup_job, ["POST"], "inventory_backup.open"),
+    ("/file-backup", create_file_backup_job, ["POST"], "job.create"),
     ("", list_jobs, ["GET"], "job.view"),
     ("/{job_id}", get_job, ["GET"], "job.view"),
     ("/{job_id}", patch_job, ["PATCH"], "job.edit"),

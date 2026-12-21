@@ -393,6 +393,7 @@ class JobDTO(_LenientModel):
     )
     config_backup: DocObject = Field(default=None, description="Config-backup jobs only: the repositories the configuration backup goes into, whether the password is set (it is never shown), the names of the two copies kept, and the outcome per repository of the last run")
     inventory_backup: DocObject = Field(default=None, description="Inventory-backup jobs only: the inventory, the repositories, whether the password is set (it is never shown), whether a recovery key is in use, the number of backups kept, and the outcome per repository of the last run")
+    file_backup: DocObject = Field(default=None, description="File-backup jobs only: the agent, the repository, the folders and exclusions, the number of backups kept, and the last run's backup")
     new_recovery_key: DocStr = Field(default=None, description="Inventory-backup jobs only, in the answer of the request that made it: the recovery key, shown this once and kept nowhere")
     replication: DocObject = Field(default=None, description="Replication jobs only: source job and VM, target environment, host, datastore, network map, replica name, run_after_source, the replica: its VM, the restore point it is at and the time of the last successful update, and run_pending with pending_trigger (what asked for the next run and since when) when a trigger arrived while a run was going")
     schedule: ScheduleDTO | DocObject = None
@@ -1600,6 +1601,20 @@ class CreateInventoryBackupJobRequest(_LenientModel):
     description: LaxStr | None = None
 
 
+class CreateFileBackupJobRequest(_LenientModel):
+    name: LaxStr | None = None
+    agent_id: LaxStr | None = Field(default=None, description="The Windows machine's agent, as GET /agents lists it")
+    agent: LaxStr | None = Field(default=None, description="The machine's host name, instead of agent_id")
+    paths: list[LaxStr] | LaxStr | None = Field(default=None, description="The folders to back up, such as C:\\Users; a text takes them separated by semicolons or new lines")
+    excludes: list[LaxStr] | LaxStr | None = Field(default=None, description="Names or paths left out, with * and ? as wildcards, such as *.tmp")
+    repo: LaxStr | None = Field(default=None, description="The repository's name: a local, SMB or S3 one")
+    repo_id: LaxStr | None = Field(default=None, description="The repository's ID")
+    keep: RawInt | None = Field(default=None, description="How many backups of the job to keep, 1 to 3650; 14 when omitted")
+    schedule: Annotated[SkipValidation[ScheduleRequest] | LaxStr | None, _checked_booleans(ScheduleRequest)] = Field(default=None, description="When the files are backed up; null or omitted: daily at 22:00")
+    enabled: LaxBool | None = Field(default=None, description="false makes the job disabled; null or omitted: true")
+    description: LaxStr | None = None
+
+
 class UpdateJobRequest(_LenientModel):
     name: LaxStr | None = None
     schedule: Annotated[SkipValidation[ScheduleRequest] | LaxStr | None, _checked_booleans(ScheduleRequest)] = Field(default=None, description="The job's regular schedule; null removes it, so the job runs manually again and its full schedules stay; omitted leaves it as it is")
@@ -1650,7 +1665,9 @@ class UpdateJobRequest(_LenientModel):
     repos: list[LaxStr] | LaxStr | None = Field(default=None, description=f"Config-backup and inventory-backup jobs only: {CONFIG_BACKUP_REPOSITORIES}; replaces the list")
     repo_ids: list[LaxStr] | LaxStr | None = Field(default=None, description=f"Config-backup and inventory-backup jobs only: {CONFIG_BACKUP_REPOSITORIES}; replaces the list")
     password: LaxStr | None = Field(default=None, description=f"Config-backup and inventory-backup jobs only: {CONFIG_BACKUP_PASSWORD}")
-    keep: RawInt | None = Field(default=None, description=f"Inventory-backup jobs only: {INVENTORY_BACKUP_KEEP}")
+    keep: RawInt | None = Field(default=None, description=f"Inventory-backup and file-backup jobs only: {INVENTORY_BACKUP_KEEP}")
+    paths: list[LaxStr] | LaxStr | None = Field(default=None, description="File-backup jobs only: the folders to back up; replaces the list")
+    excludes: list[LaxStr] | LaxStr | None = Field(default=None, description="File-backup jobs only: the exclusions; replaces the list, [] removes them")
     recovery_key: LaxBool | None = Field(default=None, description=f"Inventory-backup jobs only: {INVENTORY_BACKUP_RECOVERY_KEY}")
 
 

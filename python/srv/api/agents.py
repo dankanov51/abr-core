@@ -9,13 +9,18 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import json
+
 from fastapi import APIRouter, Body, Header, Request
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from pydantic import Field
 
 from python.srv.services import agents as agent_service
 from python.srv.services import tls_certificate_service
+from python.srv.services.api_errors import api_error
+from python.srv.services.file_backup import orders as file_backup_orders
 
 from ._routing import build_router, register
 from .schemas import (
@@ -129,7 +134,35 @@ class AgentHeartbeatRequest(_LenientModel):
 
 class AgentHeartbeatResult(_LenientModel):
     poll_seconds: DocInt = Field(default=None, description="When to report in again, in seconds")
-    orders: DocArray = Field(default=None, description="Backup and restore orders for the agent; none yet")
+    orders: DocArray = Field(
+        default=None,
+        description="Orders for the agent: each a file-backup with its id, the paths and excludes, and part_bytes, the "
+        "size of the parts to send its archive in",
+    )
+
+
+class AgentOrderFinishRequest(_LenientModel):
+    agent_id: DocStr = None
+    agent_key: DocStr = None
+    status: DocStr = Field(default=None, description="completed, or failed with message")
+    message: DocStr = None
+    files: DocInt = None
+    folders: DocInt = None
+    bytes: DocInt = Field(default=None, description="The size of the files backed up")
+    skipped_count: DocInt = None
+    skipped: DocObjectArray = Field(default=None, description="Files and folders that could not be read: path and message")
+    archive_bytes: DocInt = Field(default=None, description="The size of the archive sent in parts")
+    archive_sha256: DocStr = Field(default=None, description="The SHA-256 of the archive sent in parts, in hex")
+
+
+class AgentPartResult(_LenientModel):
+    received_bytes: DocInt = None
+    next_index: DocInt = None
+
+
+class AgentOrderFinishResult(_LenientModel):
+    state: DocStr = None
+    message: DocStrOrNull = None
 
 
 def _client_address(request: Request) -> str:
@@ -255,3 +288,48 @@ def agent_heartbeat(
     key = authorization[7:].strip() if authorization and authorization[:7].lower() == "bearer " else None
     record = agent_service.authenticate(x_abr_agent_id or payload.agent_id, key or payload.agent_key)
     return agent_service.heartbeat(record, payload.model_dump(), address=_client_address(request))
+
+
+# A part's body: one line of JSON with agent_id, agent_key and index, then the part's bytes. The key travels in the
+# body, which the agent sends only once it has checked the server's certificate.
+MAX_PART_HEADER_BYTES = 4096
+
+
+def _split_part(body: bytes) -> tuple[dict[str, Any], bytes]:
+    end = body.find(b"\n", 0, MAX_PART_HEADER_BYTES)
+    try:
+        if end < 0:
+            raise ValueError("no header line")
+        header = json.loads(body[:end].decode("utf-8"))
+        if not isinstance(header, dict):
+            raise ValueError("header is not an object")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise api_error(
+            400, "invalid_part", "A part starts with a line of JSON holding agent_id, agent_key and index."
+        ) from exc
+    return header, body[end + 1 :]
+
+
+@agent_router.post("/orders/{order_id}/parts", response_model=AgentPartResult, response_model_exclude_unset=True)
+async def agent_order_part(order_id: str, request: Request) -> dict[str, Any]:
+    """The agent sends the next part of an order's archive."""
+    body = await request.body()
+    if len(body) > file_backup_orders.MAX_PART_BYTES + MAX_PART_HEADER_BYTES:
+        raise api_error(413, "part_too_large", f"A part holds at most {file_backup_orders.MAX_PART_BYTES} bytes.")
+    header, data = _split_part(body)
+    record = agent_service.authenticate(header.get("agent_id"), header.get("agent_key"))
+    try:
+        index = int(header.get("index"))
+    except (TypeError, ValueError) as exc:
+        raise api_error(400, "invalid_part", "index is the number of the part, from 0.") from exc
+    answer = await run_in_threadpool(file_backup_orders.receive_part, record["id"], order_id, index, data)
+    await run_in_threadpool(agent_service.touch, record)
+    return answer
+
+
+@agent_router.post("/orders/{order_id}/finish", response_model=AgentOrderFinishResult, response_model_exclude_unset=True)
+def agent_order_finish(order_id: str, payload: AgentOrderFinishRequest = Body(...)) -> dict[str, Any]:
+    """The agent says that it sent the whole archive of an order, or why it could not."""
+    record = agent_service.authenticate(payload.agent_id, payload.agent_key)
+    agent_service.touch(record)
+    return file_backup_orders.finish(record["id"], order_id, payload.model_dump())

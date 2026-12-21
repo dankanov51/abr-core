@@ -1,8 +1,8 @@
 # Windows Client / Server: the backup agent
 
 The inventory source **Windows Client / Server** backs up files of Windows machines through a small agent,
-`abr-agent`, that runs on each machine as a Windows service. This first stage signs agents up and shows their
-machines; file backup and restore follow.
+`abr-agent`, that runs on each machine as a Windows service. Agents sign up and show their machines in the inventory,
+and file-backup jobs back up folders of a machine into a repository. Restore follows.
 
 ## How an agent signs up
 
@@ -41,6 +41,26 @@ The server offers the MSI from `ALTASTOR_AGENT_MSI_PATH`, else from `tools/abr-a
 installation (`/opt/altastor-backup`) or of this checkout. The MSI is built in the `abr-disk-tools` repository
 (`agent/`).
 
+## File-backup jobs
+
+A file-backup job names one agent, the folders to back up (`C:\Users`, `D:\Data`), exclusions (`*.tmp`,
+`C:\Users\*\AppData`), one local, SMB or S3 repository and how many backups to keep (14 by default); it runs daily
+at 22:00 unless its schedule says otherwise, and with `POST /api/v1/jobs/{id}/start`.
+
+- A run opens an order for the agent and waits. The agent gets it with its next report (within 30 seconds), reads the
+  folders, and sends them as a tar (pax) archive in parts of 8 MiB. The session shows what has come in.
+- The files go through the server, so they reach any repository the server reaches, a local one included; the agent
+  needs nothing but its connection to the server.
+- The server writes the parts to a temporary file, checks the archive's size and SHA-256 against the agent's report
+  and stores it in the repository's folder `.abr-files` as `<job ID>_<UTC time>` with the disk tool (`meta_save`), then
+  removes the job's backups beyond its count there.
+- Files the agent could not read are warnings of the session, with their reason; the first 200 are named.
+- The run fails when the agent does not take the order within 15 minutes (the machine is off or cannot reach the
+  server), sends nothing for 10 minutes, or reports a failure. Stopping the session cancels the order, and the agent
+  ends at its next part.
+- Orders live in the server's memory, as long as their session: a restart of the server ends the run.
+- Each run is a full backup; incremental runs and restore follow.
+
 ## API
 
 | Call | Right | What |
@@ -53,10 +73,13 @@ installation (`/opt/altastor-backup`) or of this checkout. The MSI is built in t
 | `GET /api/v1/agents/registration-tokens` | `inventory.view` | Tokens that have not expired, without their values |
 | `POST /api/v1/agents/registration-tokens` | `inventory.create` | A new token, `{"valid_days": 7}`, with the install command |
 | `DELETE /api/v1/agents/registration-tokens/{id}` | `inventory.delete` | Revoke a token |
+| `POST /api/v1/jobs/file-backup` | `job.create` | A file-backup job: `name`, `agent_id`, `paths`, `excludes`, `repo` or `repo_id`, `keep`, `schedule` |
 
 The agent's own calls need no session:
 
 | Call | Authentication | What |
 | --- | --- | --- |
 | `POST /agent/v1/register` | the registration token in the body | Sign up: machine ID, host name, domain, Windows version, client or server, volumes. Answers the agent ID and key |
-| `POST /agent/v1/heartbeat` | `agent_id` and `agent_key` in the body (the agent sends them only after checking the server's certificate), or `X-ABR-Agent-Id` and `Authorization: Bearer <agent key>` | Report in. Answers when to report again and the agent's orders (none yet) |
+| `POST /agent/v1/heartbeat` | `agent_id` and `agent_key` in the body (the agent sends them only after checking the server's certificate), or `X-ABR-Agent-Id` and `Authorization: Bearer <agent key>` | Report in. Answers when to report again and the agent's orders: `{"id", "type": "file-backup", "paths", "excludes", "part_bytes"}` |
+| `POST /agent/v1/orders/{id}/parts` | a first line of JSON in the body: `agent_id`, `agent_key`, `index` | The next part of the order's archive, after that line. A part sent again is taken once; 409 `order_cancelled` stops the agent |
+| `POST /agent/v1/orders/{id}/finish` | `agent_id` and `agent_key` in the body | `status` completed or failed with `message`; `files`, `folders`, `bytes`, `skipped_count`, `skipped`, `archive_bytes`, `archive_sha256` |

@@ -28,7 +28,8 @@ _JOB_LOG_LINE = re.compile(r"^Job (.+?): ")
 
 # A run of a job has the job's type, so every job type is listed here. The other sessions have types of their own.
 SESSION_TYPES = (
-    "backup", "backup-copy", "replication", "config-backup", "inventory-backup", "restore", "verify", "delete",
+    "backup", "backup-copy", "replication", "config-backup", "inventory-backup", "file-backup", "restore", "verify",
+    "delete",
     "file_browse",
 )
 
