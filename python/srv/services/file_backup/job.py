@@ -515,6 +515,9 @@ def run_file_backup(
         "folders": report.get("folders", 0),
         "bytes": report.get("bytes", 0),
         "backup_type": stored["type"],
+        # The session names its type as a VM backup's does
+        "resolved_backup_type": "ActiveFull" if stored["type"] == "full" else "Incremental",
+        "resolved_backup_reason": None if stored["type"] == "full" else f"Standard{stored['type'].capitalize()}",
         "unchanged": report.get("unchanged", 0),
         "removed": report.get("removed", 0),
         # What the session's counters show: the files' size, and the archive's that came over the network

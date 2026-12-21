@@ -162,8 +162,12 @@ class FileBackupModeTests(AgentFileCase):
         job = self.create(backup_mode="differential", keep=1)
         self.run_job(job, archive(FIRST))
         for text in (b"1", b"22"):
-            order, _, index = self.run_job(job, archive({"C/Data": None, "C/Data/a.txt": text}))
+            order, task, index = self.run_job(job, archive({"C/Data": None, "C/Data/a.txt": text}))
             self.assertEqual(order["mode"], "differential")
+            self.assertEqual(
+                (task["result"]["resolved_backup_type"], task["result"]["resolved_backup_reason"]),
+                ("Incremental", "StandardDifferential"),
+            )
             self.assertIn("f\t3\t1766000000.1234567\tC/Data/a.txt\n", index)
         self.assertEqual([name.split("_")[2:] for name in sorted(path.stem for path in self.folder.glob("*.tar"))],
                          [[], ["diff", "20261202T220000Z"]])
