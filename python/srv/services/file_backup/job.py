@@ -7,15 +7,23 @@ A run opens an order for the job's agent and waits while the agent works: the se
 in, and a stop of the session cancels the order, which the agent learns from the answer to its next part.
 The run fails when the agent does not take the order in time, when it stops sending, or when it reports a failure.
 A finished archive goes into the repository's folder .abr-files as <job ID>_<time>, and the newest keep of the job
-stay there.
+stay there, with the backups they build on (chain.py).
+
+An incremental or differential job hands its agent the index of the backup it builds on; the agent sends what changed
+since. Whenever that is not possible, since there is no backup yet, its index or a backup of its chain is gone, or the
+last full is older than the job allows, the run is a full one.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
-import re
+import tarfile
+import tempfile
 import time
-from datetime import datetime, timezone
+import zlib
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Callable
 from uuid import uuid4
 
@@ -24,18 +32,22 @@ from python.srv.core.storage_tool import (
     file_backup_folder,
     is_s3_repository,
     list_repository_names,
+    load_metadata_to_file,
     remove_disk_tool_backup,
     save_metadata,
 )
 from python.srv.services.api_errors import api_error
 
-from . import job_settings, orders
+from . import chain, job_settings, orders
+from .chain import OBJECT_NAME
 from .job_settings import TASK_TYPE, WORKER_MODE, settings_of
 
 logger = logging.getLogger(__name__)
 
 ProgressCallback = Callable[[dict[str, Any]], None] | None
 
+# The first agent that sends only what changed since an earlier backup
+BASE_AGENT_VERSION = "1.3.0"
 # How long an order may wait for its agent to take it, and how long the agent may stay silent while it sends
 PICKUP_TIMEOUT_SECONDS = 15 * 60
 STALL_TIMEOUT_SECONDS = 10 * 60
@@ -45,7 +57,9 @@ REMOVE_TIMEOUT_SECONDS = 300
 # The tool's time to store an archive: a quarter of an hour, and a minute more for each 1 GiB
 SAVE_TIMEOUT_SECONDS = 900
 SAVE_SECONDS_PER_GIB = 60
-OBJECT_NAME = re.compile(r"^(?P<job>[0-9a-f-]{36})_(?P<time>\d{8}T\d{6}Z)$")
+# A run starts minutes or hours before its backup is stored: a full that is this much younger than the job's days
+# counts as old enough, so that a weekly full stays on its day
+FULL_AGE_TOLERANCE = timedelta(hours=6)
 
 
 def resolve_agent(payload: dict[str, Any]) -> dict[str, Any]:
@@ -240,6 +254,8 @@ def _object_time() -> str:
 # A folder repository (local, SMB) holds the archive as a plain file, <job ID>_<time>.tar, which any tar reads and
 # which needs no tool; an S3 repository takes it through the disk tool, as a metadata object.
 ARCHIVE_SUFFIX = ".tar"
+# The index of a backup beside it (chain.py): <name>.index.gz in a folder, the metadata object <name>.index in S3
+FOLDER_INDEX_SUFFIX = f"{chain.INDEX_SUFFIX}.gz"
 
 
 def _in_folder(repository: dict[str, Any]) -> bool:
@@ -249,8 +265,6 @@ def _in_folder(repository: dict[str, Any]) -> bool:
 def stored_names(repository: dict[str, Any], job_id: str) -> list[str]:
     """The backups of a job in a repository, newest first. Raises StorageToolError (S3) or OSError (a folder) when it
     cannot be listed."""
-    from pathlib import Path
-
     where = file_backup_folder(repository)
     if _in_folder(repository):
         folder = Path(where)
@@ -266,10 +280,11 @@ def stored_names(repository: dict[str, Any], job_id: str) -> list[str]:
     return [name for _, name in sorted(found, reverse=True)]
 
 
-def _save(repository: dict[str, Any], where: str, name: str, archive: Any, size: int) -> None:
+def _save(
+    repository: dict[str, Any], where: str, name: str, archive: Any, size: int, *, suffix: str = ARCHIVE_SUFFIX
+) -> None:
     import os
     import shutil
-    from pathlib import Path
 
     if not _in_folder(repository):
         save_metadata(
@@ -286,8 +301,8 @@ def _save(repository: dict[str, Any], where: str, name: str, archive: Any, size:
     if not folder.parent.is_dir():
         raise RuntimeError(f"The folder of repository {repository.get('name')}, {folder.parent}, is not there")
     folder.mkdir(mode=0o750, exist_ok=True)
-    target = folder / f"{name}{ARCHIVE_SUFFIX}"
-    partial = folder / f".{name}{ARCHIVE_SUFFIX}.partial"
+    target = folder / f"{name}{suffix}"
+    partial = folder / f".{name}{suffix}.partial"
     try:
         shutil.copyfile(archive, partial)
         os.chmod(partial, 0o640)
@@ -298,25 +313,104 @@ def _save(repository: dict[str, Any], where: str, name: str, archive: Any, size:
 
 
 def _remove(repository: dict[str, Any], where: str, name: str) -> None:
-    from pathlib import Path
-
+    """Remove a backup, and its index first: an index that stays behind would be of no use."""
     if _in_folder(repository):
+        (Path(where) / f"{name}{FOLDER_INDEX_SUFFIX}").unlink(missing_ok=True)
         (Path(where) / f"{name}{ARCHIVE_SUFFIX}").unlink()
-    else:
-        remove_disk_tool_backup(repository, where, name, timeout=REMOVE_TIMEOUT_SECONDS)
+        return
+    with contextlib.suppress(StorageToolError):  # a backup of a job in full mode has none
+        remove_disk_tool_backup(repository, where, f"{name}{chain.INDEX_SUFFIX}", timeout=REMOVE_TIMEOUT_SECONDS)
+    remove_disk_tool_backup(repository, where, name, timeout=REMOVE_TIMEOUT_SECONDS)
+
+
+def _load_index(repository: dict[str, Any], name: str, folder: Path) -> Path:
+    """The stored index of a backup as a file. Raises OSError or StorageToolError when there is none."""
+    where = file_backup_folder(repository)
+    if _in_folder(repository):
+        path = Path(where) / f"{name}{FOLDER_INDEX_SUFFIX}"
+        if not path.is_file():
+            raise FileNotFoundError(f"{path.name} is not in the repository")
+        return path
+    target = folder / f"{name}{FOLDER_INDEX_SUFFIX}"
+    load_metadata_to_file(repository, where, f"{name}{chain.INDEX_SUFFIX}", target, timeout=LIST_TIMEOUT_SECONDS)
+    return target
+
+
+def choose_base(names: list[str], mode: str, full_every_days: int, now: datetime) -> tuple[str | None, str]:
+    """The backup that the next one of a job builds on, or None for a full one, and why. names is newest first."""
+    if mode == chain.FULL:
+        return None, "every backup of this job is a full one"
+    full = next((name for name in names if (entry := chain.parse(name)) and entry.kind == chain.FULL), None)
+    if full is None:
+        return None, "it is the first of this job in the repository"
+    taken = datetime.strptime(chain.parse(full).time, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)  # type: ignore[union-attr]
+    if full_every_days and now - taken >= timedelta(days=full_every_days) - FULL_AGE_TOLERANCE:
+        return None, f"the last full backup is {full_every_days} day(s) old"
+    base = names[0] if mode == chain.INCREMENTAL else full
+    if chain.layers(base, names) is None:
+        return None, f"a backup that {base} builds on is no longer in the repository"
+    return base, f"it builds on {base}"
+
+
+def _base_of_run(
+    repository: dict[str, Any], job_id: str, settings: dict[str, Any], folder: Path, progress_callback: ProgressCallback
+) -> tuple[str | None, tuple[Path, int, str] | None]:
+    """The backup this run builds on, and its index as a file in folder with its size and SHA-256; neither for a full
+    backup."""
+    from python.srv.services.share_mount import ensure_share_mounted
+
+    mode = job_settings.backup_mode_of(settings)
+    if mode == chain.FULL:
+        return None, None
+    index = None
+    try:
+        ensure_share_mounted(repository)
+        base, reason = choose_base(
+            stored_names(repository, job_id), mode, job_settings.full_every_days_of(settings), datetime.now(timezone.utc)
+        )
+        if base is not None:
+            unpacked = folder / "base.index"
+            index = (unpacked, *chain.unpack_index(_load_index(repository, base, folder), unpacked))
+    except (StorageToolError, OSError, EOFError, zlib.error) as exc:
+        base, reason = None, f"the earlier backups cannot be built on: {exc}"
+    kind = "a full" if base is None else "an incremental" if mode == chain.INCREMENTAL else "a differential"
+    _report(progress_callback, 1, f"This is {kind} backup: {reason}", stage="prepare")
+    return base, index
+
+
+def _store_index(
+    repository: dict[str, Any], where: str, name: str, order: orders.Order, has_base: bool, warnings: list[str]
+) -> None:
+    """Store what the machine held at this backup beside it, for the next one to build on."""
+    packed = order.folder / "new.index"
+    try:
+        base = chain.read_plain_index(order.base) if has_base else None
+        chain.write_index(chain.build_index(order.archive, base), packed)
+        _save(repository, where, _index_name(repository, name), packed, packed.stat().st_size, suffix=FOLDER_INDEX_SUFFIX)
+    except (tarfile.TarError, StorageToolError, OSError, ValueError, RuntimeError) as exc:
+        warnings.append(f"The list of files of this backup could not be stored, so the next backup is a full one: {exc}")
+
+
+def _index_name(repository: dict[str, Any], name: str) -> str:
+    return name if _in_folder(repository) else f"{name}{chain.INDEX_SUFFIX}"
 
 
 def _store(
-    repository: dict[str, Any], job_id: str, order: orders.Order, keep: int, warnings: list[str]
+    repository: dict[str, Any], job_id: str, order: orders.Order, keep: int, warnings: list[str], *, base: str | None = None
 ) -> dict[str, Any]:
+    """Store the order's archive, with its index when the job is not in full mode, and remove what is beyond keep.
+    base is the backup it builds on, None for a full one."""
     from python.srv.services.share_mount import ensure_share_mounted
 
-    name = f"{job_id}_{_object_time()}"
+    kind = order.mode if base is not None else chain.FULL
+    name = chain.compose(job_id, _object_time(), kind, base)
     where = file_backup_folder(repository)
     size = order.archive.stat().st_size
     # An unmounted share would take the folder onto the server's own disk under the mount point
     ensure_share_mounted(repository)
     _save(repository, where, name, order.archive, size)
+    if order.mode:
+        _store_index(repository, where, name, order, base is not None, warnings)
     removed: list[str] = []
     try:
         names = stored_names(repository, job_id)
@@ -326,7 +420,9 @@ def _store(
     if names and name not in names:
         warnings.append("The new backup is not in the repository's listing, so no older backup is removed")
         names = []
-    for old in [entry for entry in names[keep:] if entry < name]:
+    kept = chain.kept(names, keep)
+    # Newest first, so that what is left when one cannot be removed still has everything it builds on
+    for old in [entry for entry in names[keep:] if entry not in kept and entry < name]:
         try:
             _remove(repository, where, old)
         except (StorageToolError, OSError) as exc:
@@ -335,6 +431,8 @@ def _store(
         removed.append(old)
     return {
         "name": name,
+        "type": kind,
+        "base": base,
         "folder": where,
         "file": f"{name}{ARCHIVE_SUFFIX}" if _in_folder(repository) else f"{name}.abrm",
         "size_bytes": size,
@@ -351,13 +449,19 @@ def run_file_backup(
     started = time.time()
     job, settings, agent, repository = _run_context(task)
     name = agent.get("hostname") or agent.get("id")
-    order = orders.open_order(
-        agent_id=str(agent["id"]),
-        job_id=str(job["id"]),
-        task_id=str(task.get("id") or ""),
-        paths=list(settings.get("paths") or []),
-        excludes=list(settings.get("excludes") or []),
-    )
+    mode = job_settings.backup_mode_of(settings)
+    with tempfile.TemporaryDirectory(prefix="abr-file-base-") as folder:
+        base, index = _base_of_run(repository, str(job["id"]), settings, Path(folder), progress_callback)
+        order = orders.open_order(
+            agent_id=str(agent["id"]),
+            job_id=str(job["id"]),
+            task_id=str(task.get("id") or ""),
+            paths=list(settings.get("paths") or []),
+            excludes=list(settings.get("excludes") or []),
+            # The agent is told what this run is: the first run of an incremental job is a full
+            mode="" if mode == chain.FULL else mode if base is not None else chain.FULL,
+            base_index=index,
+        )
     warnings: list[str] = []
     try:
         try:
@@ -375,18 +479,29 @@ def run_file_backup(
             line = f"{more} more files or folders were skipped; the agent's log on {name} names them"
             warnings.append(line)
             _report(progress_callback, 90, line, log_level="warn", warning={"code": "file_skipped", "message": line})
+        if base is not None and not report.get("used_base"):
+            base = None
+            line = (
+                f"The agent on {name} (version {agent.get('agent_version') or 'unknown'}) did not build on the earlier "
+                f"backup and sent every file, so this is a full backup: {mode} backups need agent {BASE_AGENT_VERSION} or "
+                "later"
+            )
+            warnings.append(line)
+            _report(progress_callback, 91, line, log_level="warn", warning={"code": "agent_too_old", "message": line})
         _report(
             progress_callback,
             92,
             f"Storing {_size_text(order.received_bytes)} in repository {repository.get('name')}",
             stage="store",
         )
-        stored = _store(repository, str(job["id"]), order, int(settings.get("keep") or job_settings.DEFAULT_KEEP), warnings)
+        stored = _store(repository, str(job["id"]), order, int(settings.get("keep") or job_settings.DEFAULT_KEEP), warnings, base=base)
     finally:
         orders.close_order(order)
+    changed = "" if base is None else "changed "
     summary = (
-        f"Backed up {report.get('files', 0)} files ({_size_text(int(report.get('bytes') or 0))}) of {name} into "
+        f"Backed up {report.get('files', 0)} {changed}files ({_size_text(int(report.get('bytes') or 0))}) of {name} into "
         f"repository {repository.get('name')}"
+        + (f", {report.get('unchanged', 0)} unchanged, {report.get('removed', 0)} removed" if base is not None else "")
         + (f", {report.get('skipped_count')} skipped" if report.get("skipped_count") else "")
     )
     result = {
@@ -399,6 +514,9 @@ def run_file_backup(
         "files": report.get("files", 0),
         "folders": report.get("folders", 0),
         "bytes": report.get("bytes", 0),
+        "backup_type": stored["type"],
+        "unchanged": report.get("unchanged", 0),
+        "removed": report.get("removed", 0),
         # What the session's counters show: the files' size, and the archive's that came over the network
         "processed_bytes": report.get("bytes", 0),
         "transferred_bytes": order.received_bytes,
@@ -424,6 +542,7 @@ def _remember_result(job_id: str, result: dict[str, Any]) -> None:
         settings["last_result"] = {
             "at": result["finished_at"],
             "name": result["backup"]["name"],
+            "type": result["backup"]["type"],
             "size_bytes": result["backup"]["size_bytes"],
             "files": result["files"],
             "bytes": result["bytes"],

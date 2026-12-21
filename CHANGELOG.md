@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Backup modes of a file-backup job (`backup_mode` full, incremental or differential, `full_every_days`): the agent
+  (1.3.0 or later) fetches the index of the backup it builds on and sends only what changed since. A backup is stored
+  with the name of the one it builds on, `keep` keeps what the newest backups need, and a restore point opens as the
+  machine was at that time. Jobs stay in full mode unless told otherwise.
 - Backup modes of a backup job (`backup_mode`, `abr job create` and `job edit --backup-mode`): **full** makes every
   backup a full one, **incremental** one full and then what changed since the previous backup, **differential** one full
   and then what changed since that full, for VMware, Hyper-V and Proxmox VE. A job that names its mode needs no schedule

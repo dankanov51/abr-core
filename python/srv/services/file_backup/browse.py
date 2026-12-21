@@ -4,7 +4,8 @@
 """A Windows machine's file backup opened for file-level restore.
 
 The archive the agent sent is a pax tar whose members are named after the machine's paths, the drive letter first:
-C/Users/a.txt is C:\\Users\\a.txt. ArchiveWorker reads its members once and answers what an FLR worker answers
+C/Users/a.txt is C:\\Users\\a.txt. An incremental or differential is read with the backups it builds on, each laid over the
+ones before it (chain.py). ArchiveWorker reads their members once and answers what an FLR worker answers
 (flr_worker.FlrWorker): the drives as volumes, folder pages, entries, searches, selection sizes and archives of a
 selection. A session of such a point needs neither nbdkit nor libguestfs, and opens as fast as its archive is read.
 """
@@ -40,7 +41,8 @@ from python.srv.flr.worker import (
 )
 from python.srv.services.flr_worker import FlrWorkerError
 
-from .points import FilePoint, archive_file
+from . import chain
+from .points import FilePoint, archive_files
 
 
 @dataclass
@@ -48,6 +50,8 @@ class Node:
     name: str
     folder: bool
     info: tarfile.TarInfo | None = None
+    # The archive that holds the file: the full's, or that of a later backup that changed it
+    tar: tarfile.TarFile | None = None
     children: dict[str, Node] = field(default_factory=dict)
     _sorted: list[str] | None = None
 
@@ -122,7 +126,6 @@ class ArchiveWorker:
         self._stack = contextlib.ExitStack()
         self._lock = threading.Lock()
         self.volumes_found: dict[str, Node] = {}
-        self.tar: tarfile.TarFile | None = None
         self.alive = True
         self.end_message: str | None = None
 
@@ -132,37 +135,54 @@ class ArchiveWorker:
     def open(cls, point: FilePoint) -> ArchiveWorker:
         worker = cls(point)
         try:
-            path = worker._stack.enter_context(archive_file(point))
-            worker._index(path)
+            for path in worker._stack.enter_context(archive_files(point)):
+                worker._index(path)
         except BaseException:
             worker.close()
             raise
         return worker
 
     def _index(self, path: Path) -> None:
+        """Lay an archive over what the ones before it hold: take out what it says is gone, then put in its own."""
         try:
-            self.tar = self._stack.enter_context(
+            tar = self._stack.enter_context(
                 tarfile.open(path, mode="r:", encoding="utf-8", errors="surrogateescape")
             )
-            members = self.tar.getmembers()
+            members = tar.getmembers()
+            changes = next((info for info in members if info.name == chain.CHANGES_MEMBER), None)
+            removed = chain.read_changes(tar, changes)[0] if changes is not None else []
         except (tarfile.TarError, OSError) as exc:
             raise FlrWorkerError("io_error", f"The archive {path.name} cannot be read: {exc}") from None
+        # The deepest first: a folder goes when nothing is left in it
+        for name in sorted(removed, key=lambda name: name.count("/"), reverse=True):
+            self._take_out(name)
         for info in members:
             parts = [part for part in info.name.split("/") if part not in ("", ".", "..")]
-            if not parts or not (info.isdir() or info.isreg()):
+            if not parts or info is changes or not (info.isdir() or info.isreg()):
                 continue
             volume = self.volumes_found.setdefault(parts[0], Node(parts[0], True))
-            node = volume
-            for part in parts[1:-1]:
-                node = node.children.setdefault(part, Node(part, True))
             if len(parts) == 1:
                 volume.info = info
                 continue
-            leaf = node.children.get(parts[-1])
-            if leaf is None:
-                node.children[parts[-1]] = Node(parts[-1], info.isdir(), info)
-            else:
-                leaf.info, leaf.folder = info, info.isdir()
+            node = volume
+            for part in parts[1:-1]:
+                node = node.children.setdefault(part, Node(part, True))
+                node.folder = True
+            leaf = node.children.setdefault(parts[-1], Node(parts[-1], info.isdir()))
+            leaf.info, leaf.tar, leaf.folder = info, tar, info.isdir()
+            if not leaf.folder:
+                leaf.children.clear()
+
+    def _take_out(self, name: str) -> None:
+        parts = [part for part in name.split("/") if part]
+        node = self.volumes_found.get(parts[0]) if len(parts) > 1 else None
+        for part in parts[1:-1]:
+            node = node.children.get(part) if node is not None else None
+        if node is None:
+            return
+        gone = node.children.get(parts[-1])
+        if gone is not None and not gone.children:
+            del node.children[parts[-1]]
 
     def close(self, timeout: float = 0) -> None:
         self.alive = False
@@ -375,17 +395,16 @@ class ArchiveWorker:
 
     def write(self, writer: Any, items: list[Mapping[str, str]], tally: ArchiveTally) -> None:
         """Writes the selection's members to a TarWriter, a ZipWriter or a plain tarfile.TarFile."""
-        assert self.tar is not None
         for name, node in self.walk(items):
             info = self._member(name, node)
-            if node.folder or node.info is None:
+            if node.folder or node.info is None or node.tar is None:
                 add = writer.addfile if isinstance(writer, tarfile.TarFile) else writer.add
                 add(info, None)
                 tally.count(info)
                 continue
             with self._lock:
                 try:
-                    data = self.tar.extractfile(node.info)
+                    data = node.tar.extractfile(node.info)
                     if isinstance(writer, tarfile.TarFile):
                         writer.addfile(info, data)
                     else:

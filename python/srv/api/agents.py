@@ -25,6 +25,7 @@ from python.srv.services.file_backup import orders as file_backup_orders
 from ._routing import build_router, register
 from .schemas import (
     DocArray,
+    DocBool,
     DocInt,
     DocObjectArray,
     DocStr,
@@ -137,7 +138,8 @@ class AgentHeartbeatResult(_LenientModel):
     orders: DocArray = Field(
         default=None,
         description="Orders for the agent: each a file-backup with its id, the paths and excludes, and part_bytes, the "
-        "size of the parts to send its archive in",
+        "size of the parts to send its archive in; of an incremental or differential job also mode, and base, the size and "
+        "SHA-256 of the index of the backup it builds on",
     )
 
 
@@ -151,6 +153,9 @@ class AgentOrderFinishRequest(_LenientModel):
     bytes: DocInt = Field(default=None, description="The size of the files backed up")
     skipped_count: DocInt = None
     skipped: DocObjectArray = Field(default=None, description="Files and folders that could not be read: path and message")
+    used_base: DocBool = Field(default=None, description="The archive holds only what changed since the order's base")
+    unchanged: DocInt = Field(default=None, description="Files left out since they did not change")
+    removed: DocInt = Field(default=None, description="Files and folders of the base that are gone")
     archive_bytes: DocInt = Field(default=None, description="The size of the archive sent in parts")
     archive_sha256: DocStr = Field(default=None, description="The SHA-256 of the archive sent in parts, in hex")
 
@@ -196,6 +201,8 @@ def get_agent(agent_id: str) -> AgentDTO:
 class AgentBackupDTO(_LenientModel):
     id: DocStr = Field(default=None, description="The restore point's ID, files:<repository ID>:<name>: open it with POST /restore/files/sessions")
     name: DocStr = None
+    type: DocStr = Field(default=None, description="full, incremental or differential")
+    restorable: DocBool = Field(default=None, description="false when a backup that this one builds on is no longer in the repository")
     created_at: DocStrOrNull = None
     size_bytes: DocInt = None
     agent_id: DocStr = None
@@ -354,6 +361,25 @@ async def agent_order_part(order_id: str, request: Request) -> dict[str, Any]:
     answer = await run_in_threadpool(file_backup_orders.receive_part, record["id"], order_id, index, data)
     await run_in_threadpool(agent_service.touch, record)
     return answer
+
+
+class AgentOrderBaseRequest(_LenientModel):
+    agent_id: DocStr = None
+    agent_key: DocStr = None
+    offset: DocInt = Field(default=None, description="Where in the index to read from, in bytes")
+
+
+@agent_router.post("/orders/{order_id}/base", response_class=Response,
+                   responses={200: {"content": {"application/octet-stream": {}}}})
+def agent_order_base(order_id: str, payload: AgentOrderBaseRequest = Body(...)) -> Response:
+    """The agent fetches the next part of the index of the backup that an incremental or differential builds on."""
+    record = agent_service.authenticate(payload.agent_id, payload.agent_key)
+    agent_service.touch(record)
+    try:
+        offset = int(payload.offset or 0)
+    except (TypeError, ValueError) as exc:
+        raise api_error(400, "invalid_offset", "offset is a number of bytes, from 0.") from exc
+    return Response(file_backup_orders.read_base(record["id"], order_id, offset), media_type="application/octet-stream")
 
 
 @agent_router.post("/orders/{order_id}/finish", response_model=AgentOrderFinishResult, response_model_exclude_unset=True)

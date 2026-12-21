@@ -223,7 +223,8 @@ def edit_job_record(job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
             422,
             "invalid_job",
             f"{', '.join(foreign)} do not apply to file-backup job {updated.get('name')}: it takes a schedule, its "
-            "repository, the folders, the exclusions and the number of backups to keep",
+            "repository, the folders, the exclusions, the backup mode, the days between full backups and the number of "
+            "backups to keep",
         )
         settings_changed = file_backup_job.apply_file_backup_settings(updated, payload, creating=False)
         with CATALOG_LOCK:
