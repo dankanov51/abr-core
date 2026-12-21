@@ -24,7 +24,7 @@ class CliOutputRendererTableFallbackTests(unittest.TestCase):
     def test_object_payload_without_columns_renders_as_table_not_json(self) -> None:
         text = self._render(
             "table",
-            {"cli_binary": "abr", "product": "AltaStor Backup & Replication", "version": "4.1.0"},
+            {"cli_binary": "abr", "product": "SYS-PROTECT Backup & Replication", "version": "4.1.0"},
         )
         self.assertNotIn("{", text)
         self.assertIn("FIELD", text)

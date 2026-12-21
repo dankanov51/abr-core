@@ -31,7 +31,7 @@ PATH_ENV = "ABR_DEFAULT_REPOSITORY_PATH"
 INITIAL_MARK = constants.INITIAL_REPOSITORY_MARK
 DEFAULT_MARK = constants.DEFAULT_REPOSITORY_MARK
 HYPERV_MARK = repository_shares.SHARE_MARK
-DESCRIPTION = "Created automatically by AltaStor Backup & Replication"
+DESCRIPTION = "Created automatically by SYS-PROTECT Backup & Replication"
 
 _LOCK = threading.Lock()
 

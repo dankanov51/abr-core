@@ -291,7 +291,7 @@ class PveApi:
         refused = [address for address, exc in failures if _is_certificate_failure(exc)]
         if refused:
             return PveCertificateError(
-                f"The TLS certificate of the PVE API at {', '.join(refused)} is not the one AltaStor trusts for this "
+                f"The TLS certificate of the PVE API at {', '.join(refused)} is not the one SYS-PROTECT trusts for this "
                 "cluster. If the node's certificate was renewed or replaced, run inventory rescan, which reads it "
                 "again over SSH",
                 path=path,
@@ -318,7 +318,7 @@ class PveApi:
         text = f"{method} {path}: {message}"
         if response.status_code == 401:
             raise PveAuthError(
-                f"{text}. The PVE API refused AltaStor's API token: it was removed, expired or replaced",
+                f"{text}. The PVE API refused SYS-PROTECT's API token: it was removed, expired or replaced",
                 status=401,
                 path=path,
             )

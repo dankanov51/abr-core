@@ -97,7 +97,7 @@ class SupportBundleServiceUnitTests(unittest.TestCase):
         result = self._generate()
         manifest = result["manifest"]
 
-        self.assertEqual(manifest["product"], "AltaStor Backup & Replication")
+        self.assertEqual(manifest["product"], "SYS-PROTECT Backup & Replication")
         self.assertIn("generated_at", manifest)
         self.assertIsInstance(manifest["files"], list)
         self.assertIsInstance(manifest["warnings"], list)
@@ -1097,7 +1097,7 @@ class SupportBundleApiTests(unittest.TestCase):
         body = response.json()
         self.assertIn("archive_base64", body)
         self.assertIn("manifest", body)
-        self.assertEqual(body["manifest"]["product"], "AltaStor Backup & Replication")
+        self.assertEqual(body["manifest"]["product"], "SYS-PROTECT Backup & Replication")
 
     def test_support_bundle_endpoint_requires_authentication(self) -> None:
         app.dependency_overrides.pop(require_session, None)

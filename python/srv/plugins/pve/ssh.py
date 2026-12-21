@@ -121,7 +121,7 @@ def _load_private_key(text: str) -> paramiko.PKey:
             return key_class.from_private_key(io.StringIO(text))
         except (paramiko.SSHException, ValueError):
             continue
-    raise SshError("The SSH private key AltaStor keeps for this inventory cannot be read")
+    raise SshError("The SSH private key SYS-PROTECT keeps for this inventory cannot be read")
 
 
 def public_key_line(private_key: str, comment: str = "") -> str:
@@ -237,7 +237,7 @@ class NodeShell:
                 ) from exc
             if self._pinned and presented not in self._pinned:
                 raise SshHostKeyError(
-                    f"The SSH host key of {self.address} ({key_fingerprint(presented)}) is not the one AltaStor "
+                    f"The SSH host key of {self.address} ({key_fingerprint(presented)}) is not the one SYS-PROTECT "
                     "pinned for this node. If the node was reinstalled, register the inventory again; otherwise "
                     "something answers in its place"
                 )
@@ -248,7 +248,7 @@ class NodeShell:
                 else:
                     transport.auth_password(self.user, self._password or "")
             except paramiko.AuthenticationException as exc:
-                how = "AltaStor's SSH key" if self._private_key else "this password"
+                how = "SYS-PROTECT's SSH key" if self._private_key else "this password"
                 raise SshAuthError(f"{self.target} refused {how} ({str(exc).rstrip('.')})", port=self.port) from exc
             except (paramiko.SSHException, OSError, EOFError) as exc:
                 raise SshUnreachableError(

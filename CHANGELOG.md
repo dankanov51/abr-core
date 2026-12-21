@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- The product is named SYS-PROTECT in messages, e-mail and chat notifications, API documentation, the CLI, the
+  authenticator app (default of `ABR_TOTP_ISSUER`) and the documentation. Paths, packages, services, `ALTASTOR_*`
+  settings, the Proxmox VE role `AltaStorBackup` and `C:\Program Files\AltaStor` keep their names, so that existing
+  installations go on working. Share accounts made under the old name are still recognized. A mail rule on the subject
+  `[AltaStor]` has to be changed to `[SYS-PROTECT]`.
+
 ### Added
 
 - An agent skill for AI agents with a shell, such as Claude Code: `abr-cli` in the Agent Skills format, shipped with

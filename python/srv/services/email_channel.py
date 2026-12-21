@@ -58,7 +58,7 @@ LABEL = "E-mail"
 # A message that failed for a reason that can pass is tried again after these.
 RETRY_DELAYS_SECONDS = (30, 120)
 REPEAT_AFTER_RESTART = True
-PRODUCT_NAME = "AltaStor Backup & Replication"
+PRODUCT_NAME = "SYS-PROTECT Backup & Replication"
 STATE_ID = "email_notifications"
 
 SECURITY_MODES = ("starttls", "ssl", "none")
@@ -93,7 +93,7 @@ def _default_settings() -> dict[str, Any]:
             "password": "",
             "timeout_seconds": DEFAULT_TIMEOUT_SECONDS,
         },
-        "sender": {"address": "", "name": "AltaStor Backup & Replication"},
+        "sender": {"address": "", "name": "SYS-PROTECT Backup & Replication"},
         "recipients": [],
         "events": {},
         "repository_space_threshold_percent": DEFAULT_SPACE_THRESHOLD,
@@ -500,7 +500,7 @@ def wants(notification: Notification) -> bool:
 
 def describe(notification: Notification) -> dict[str, Any]:
     """What the delivery history shows about a message before it is sent."""
-    prefix = {"error": "[AltaStor] FAILED: ", "warning": "[AltaStor] WARNING: "}.get(notification.severity, "[AltaStor] ")
+    prefix = {"error": "[SYS-PROTECT] FAILED: ", "warning": "[SYS-PROTECT] WARNING: "}.get(notification.severity, "[SYS-PROTECT] ")
     return {"subject": prefix + notification.subject, "recipients": list(load_settings().get("recipients") or [])}
 
 
@@ -518,8 +518,8 @@ def test_message(settings: dict[str, Any], recipients: list[str]) -> tuple[str, 
     smtp = settings["smtp"]
     auth = {"password": f"user {smtp['username']}", "none": "no sign-in"}[smtp["auth"]]
     return (
-        "[AltaStor] Test e-mail",
-        "This is a test message from AltaStor Backup & Replication.\n\n"
+        "[SYS-PROTECT] Test e-mail",
+        "This is a test message from SYS-PROTECT Backup & Replication.\n\n"
         "It reached you, so the appliance can send notifications with these settings:\n"
         f"  SMTP server:  {smtp['host']}:{smtp['port']} ({smtp['security']}, {auth})\n"
         f"  Sender:       {settings['sender']['address']}\n"

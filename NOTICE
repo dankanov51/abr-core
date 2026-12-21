@@ -1,0 +1,12 @@
+SYS-PROTECT (abr-core)
+
+This is a modified version of abr-core of AltaStor (https://altastor.com),
+Copyright © 2026 Norvitex OÜ (AltaStor.com), licensed under the Apache
+License, Version 2.0 (see LICENSE).
+
+The files were changed from the original: the name was replaced for
+SYS-PROTECT, and features were added. The changes to each file are recorded
+in the Git history of this repository.
+
+SYS-PROTECT is independent and is not affiliated with or endorsed by
+Norvitex OÜ. AltaStor is named here only to state the origin of the software.

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright © 2026 Norvitex OÜ (AltaStor.com)
 
-"""Back up a Proxmox VE VM with vzdump and the AltaStor backup provider.
+"""Back up a Proxmox VE VM with vzdump and the SYS-PROTECT backup provider.
 
 1. Find the VM's node and configuration through the API, and make sure the node has the abr-pve-backup package.
 2. Decide for each disk whether PVE should keep its dirty bitmap ("use", an incremental) or start a new one ("new", a
@@ -400,7 +400,7 @@ def unseen_runs(
     """vzdump runs of the VM since the run its chain rests on that may have moved its bitmaps on unknown to this server.
 
     These are the runs it recorded without seeing them end, as when following the task failed, that ended OK, still
-    run, or are no longer in PVE's history; and successful runs of an AltaStor token that it never recorded, of
+    run, or are no longer in PVE's history; and successful runs of an SYS-PROTECT token that it never recorded, of
     token_user alone when given, as for a server whose storage, and so whose bitmaps, are its own. Each is named by its
     UPID and how it stands. A chain whose own run was not recorded has nothing to compare with.
     """
@@ -459,7 +459,7 @@ def unseen_runs(
 
 
 def running_vzdump(api: Any, node: str, vmid: str, token_user: str = "") -> str:
-    """An AltaStor vzdump task of the VM that runs on the node, of token_user alone when given: one a session lost, or
+    """An SYS-PROTECT vzdump task of the VM that runs on the node, of token_user alone when given: one a session lost, or
     on the shared storage another backup server's. Its run files have the names a new run's would get."""
     for entry in api.tasks(node, vmid=vmid, typefilter="vzdump", source="active"):
         try:
@@ -1202,7 +1202,7 @@ def clean_backup(
     done = [str(item) for item in answer.get("done") or []]
     left = [str(item) for item in answer.get("left") or []]
     if done:
-        emit("finalize", 89, f"The vzdump task ended without its clean-up; on node {node} AltaStor " + "; ".join(done))
+        emit("finalize", 89, f"The vzdump task ended without its clean-up; on node {node} SYS-PROTECT " + "; ".join(done))
     return f"On node {node}, what the vzdump task left on VM {vmid} stays: " + "; ".join(left) if left else ""
 
 
@@ -1282,7 +1282,7 @@ def _removal_command(repository: dict[str, Any], abr_path: str) -> str:
 def left_in_storage(repository: dict[str, Any], abr_path: str, stranded: list[str] | None) -> str:
     if stranded is None:
         return (
-            f"AltaStor could not reach the S3 storage to remove what this run wrote in {abr_path}: once it answers, "
+            f"SYS-PROTECT could not reach the S3 storage to remove what this run wrote in {abr_path}: once it answers, "
             f"delete what stays there with an S3 client, for example {_removal_command(repository, abr_path)}"
         )
     names = ", ".join(stranded)
@@ -1293,7 +1293,7 @@ def left_in_storage(repository: dict[str, Any], abr_path: str, stranded: list[st
             + " to no restore point and can only be removed once its retention expires"
         )
     return (
-        f"AltaStor could not remove {names} that this run wrote in {abr_path}: delete "
+        f"SYS-PROTECT could not remove {names} that this run wrote in {abr_path}: delete "
         f"{'them' if len(stranded) > 1 else 'it'} with an S3 client, for example "
         f"{_removal_command(repository, abr_path)}"
     )

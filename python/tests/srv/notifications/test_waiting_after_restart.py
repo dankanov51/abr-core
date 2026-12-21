@@ -34,7 +34,7 @@ class FakeModule:
         return self.enabled
 
     def describe(self, notification: Notification) -> dict:
-        return {"subject": "[AltaStor] " + notification.subject, "recipients": ["ops@example.test"]}
+        return {"subject": "[SYS-PROTECT] " + notification.subject, "recipients": ["ops@example.test"]}
 
     def send(self, notification: Notification, entry: dict) -> dict:
         self.sent.append((notification, dict(entry)))
@@ -111,7 +111,7 @@ class RetryAfterRestartTests(_RestartCase):
         self.assertNotIn("next_attempt_at", entry)
         self.assertEqual(len(self.module.sent), 2)
         self.assertEqual(self.module.sent[1][0], NOTIFICATION)
-        self.assertEqual(self.module.sent[1][1]["subject"], "[AltaStor] " + NOTIFICATION.subject)
+        self.assertEqual(self.module.sent[1][1]["subject"], "[SYS-PROTECT] " + NOTIFICATION.subject)
         self.assertEqual(after.waiting.items(), {})
 
     def test_a_retry_whose_time_has_passed_goes_at_once(self) -> None:

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright © 2026 Norvitex OÜ (AltaStor.com)
 
-"""The one-time setup of a Proxmox VE cluster for AltaStor, from the root password.
+"""The one-time setup of a Proxmox VE cluster for SYS-PROTECT, from the root password.
 
 The admin gives the address of one node and its root password. abr-core logs in with the password once and:
 
@@ -284,7 +284,7 @@ def helper_mismatch(node: str, helper: str, package: str) -> str | None:
         return None
     if version_key(helper) > version_key(package):
         cause = (
-            "AltaStor keeps a newer helper there, as another appliance with a newer build may have put it, and runs "
+            "SYS-PROTECT keeps a newer helper there, as another appliance with a newer build may have put it, and runs "
             "with it as it is. An appliance with that build installs its package on the node"
         )
     else:
@@ -330,7 +330,7 @@ def _install_package(
         if offered is not None:
             raise PveSetupError(
                 f"Node {node} is {architecture}, and this appliance has no {PACKAGE} package for {architecture}: "
-                f"AltaStor does not support Proxmox VE on {architecture} yet. Install {PACKAGE} on the node, or put "
+                f"SYS-PROTECT does not support Proxmox VE on {architecture} yet. Install {PACKAGE} on the node, or put "
                 f"{PACKAGE}_<version>_{architecture}.deb on this appliance in tools/abr-pve-backup/",
                 node=node,
                 failure="package_missing",
@@ -406,7 +406,7 @@ def _install_key(shell: NodeShell, line: str, inventory_id: str) -> str:
 
 
 def _ensure_access(shell: NodeShell, inventory_id: str, inventory_name: str, made: _Made) -> tuple[str, str]:
-    """The role, the user and its ACL as AltaStor needs them, and a new token for this inventory."""
+    """The role, the user and its ACL as SYS-PROTECT needs them, and a new token for this inventory."""
     privileges = ",".join(PRIVILEGES)
     roles = {
         str(item.get("roleid")) for item in _json(shell, ["pveum", "role", "list", "--output-format", "json"]) or []
@@ -417,7 +417,7 @@ def _ensure_access(shell: NodeShell, inventory_id: str, inventory_name: str, mad
         str(item.get("userid")) for item in _json(shell, ["pveum", "user", "list", "--output-format", "json"]) or []
     }
     if USER not in users:
-        shell.run(["pveum", "user", "add", USER, "--comment", "AltaStor Backup & Replication"])
+        shell.run(["pveum", "user", "add", USER, "--comment", "SYS-PROTECT Backup & Replication"])
         made.user = True
     shell.run(["pveum", "acl", "modify", "/", "--users", USER, "--roles", ROLE, "--propagate", "1"])
     name = token_name(inventory_id)
@@ -437,7 +437,7 @@ def _ensure_access(shell: NodeShell, inventory_id: str, inventory_name: str, mad
             "--privsep",
             "0",
             "--comment",
-            f"AltaStor inventory {inventory_name}",
+            f"SYS-PROTECT inventory {inventory_name}",
             "--output-format",
             "json",
         ],
@@ -461,7 +461,7 @@ def _ensure_storage(shell: NodeShell, made: _Made, name: str) -> list[str]:
         return [f"added the {name} storage"]
     if str(existing.get("type")) != "abr":
         raise PveSetupError(
-            f"This cluster has a storage named {name} of type {existing.get('type')}. AltaStor needs that name for "
+            f"This cluster has a storage named {name} of type {existing.get('type')}. SYS-PROTECT needs that name for "
             "this server's storage; rename or remove the other one"
         )
     command = ["pvesm", "set", name]
@@ -485,8 +485,8 @@ def cluster_view(shell: NodeShell, known: Sequence[Mapping[str, Any]]) -> tuple[
     """The cluster's nodes, with their addresses and SSH host keys, and the API certificates to trust, as the node at
     the other end tells them from /etc/pve.
 
-    /etc/pve is the cluster's shared file system, so a node AltaStor has pinned vouches for what it says of the others.
-    A node AltaStor knows keeps its pinned keys, with any the cluster lists for it added. The node helper reads it all.
+    /etc/pve is the cluster's shared file system, so a node SYS-PROTECT has pinned vouches for what it says of the others.
+    A node SYS-PROTECT knows keeps its pinned keys, with any the cluster lists for it added. The node helper reads it all.
     """
     info = shell.helper.cluster_info()
     try:
@@ -539,7 +539,7 @@ def _install_helper(shell: NodeShell, package: Path | None) -> tuple[str, bool]:
         text = shell.read_file(INSTALLED_HELPER) or b""
         if not text:
             raise PveSetupError(
-                f"{shell.address} has no {PACKAGE} package, and this appliance has none either: AltaStor needs it for "
+                f"{shell.address} has no {PACKAGE} package, and this appliance has none either: SYS-PROTECT needs it for "
                 "its node helper. Put the package on this appliance in tools/abr-pve-backup/ or at "
                 "ALTASTOR_PVE_PACKAGE_PATH"
             )
@@ -603,13 +603,13 @@ def set_up_cluster(
         if major != SUPPORTED_MAJOR_VERSION:
             raise PveSetupError(
                 f"{address} runs Proxmox VE {major if major else 'of an unknown version'}; "
-                f"AltaStor supports Proxmox VE {SUPPORTED_MAJOR_VERSION}"
+                f"SYS-PROTECT supports Proxmox VE {SUPPORTED_MAJOR_VERSION}"
             )
         cluster, nodes = _cluster(first, address)
         if check_new is not None:
             check_new(cluster, [node["name"] for node in nodes])
         subject = f"cluster {cluster}" if cluster else f"node {nodes[0]['name']}"
-        _say(progress, f"Setting up {subject} for AltaStor through {address}")
+        _say(progress, f"Setting up {subject} for SYS-PROTECT through {address}")
 
         made = _Made(ssh_port=ssh_port)
         try:
@@ -629,7 +629,7 @@ def set_up_cluster(
             )
         except BaseException as exc:
             # A setup again keeps what the inventory has used so far. A first setup that fails takes back what it made,
-            # or each attempt would leave its own key and token, and an administrator who gives up on AltaStor would
+            # or each attempt would leave its own key and token, and an administrator who gives up on SYS-PROTECT would
             # keep its package on the nodes.
             if previous.get("token_id"):
                 raise
@@ -706,7 +706,7 @@ def _take_back(first: NodeShell, inventory_id: str, made: _Made) -> str:
                 )
     if made.key:
         undo(
-            "AltaStor's SSH key in /etc/pve/priv/authorized_keys",
+            "SYS-PROTECT's SSH key in /etc/pve/priv/authorized_keys",
             f"remove its line, marked {KEY_MARK}:{inventory_id}",
             lambda: first.helper.remove_key(inventory_id),
         )
@@ -773,7 +773,7 @@ def _refuse_closed_api(address: str, ssh_port: int, api_port: int, problem: str)
             ports=[("ssh", ssh_port), ("api", api_port)],
         ) from exc
     raise PveUnreachableError(
-        f"The Proxmox VE API on port {api_port} of {address} does not answer: {problem}; AltaStor did not sign in "
+        f"The Proxmox VE API on port {api_port} of {address} does not answer: {problem}; SYS-PROTECT did not sign in "
         "over SSH and nothing on the node was changed"
     )
 
@@ -808,10 +808,10 @@ def _set_up(
     made.ssh_key = ssh_key
     source = (first.run('printf %s "$SSH_CLIENT"').text.split() or [""])[0]
     helper, made.helper = _install_helper(first, package)
-    _say(progress, f"Wrote AltaStor's node helper {helper} to {HELPER_PATH}")
+    _say(progress, f"Wrote SYS-PROTECT's node helper {helper} to {HELPER_PATH}")
     made.key = True
     path = _install_key(first, authorized_key_line(ssh_key, source, inventory_id), inventory_id)
-    _say(progress, f"Installed AltaStor's SSH key for root in {path}, usable from {source or 'any address'}")
+    _say(progress, f"Installed SYS-PROTECT's SSH key for root in {path}, usable from {source or 'any address'}")
 
     certificates = [(first.read_file("/etc/pve/pve-root-ca.pem") or b"").decode()]
     for node in nodes:
@@ -830,7 +830,7 @@ def _set_up(
     versions: dict[str, str] = {}
     for node in nodes:
         if not node["online"]:
-            warnings.append(f"Node {node['name']} is offline; AltaStor installs {PACKAGE} there when it is back")
+            warnings.append(f"Node {node['name']} is offline; SYS-PROTECT installs {PACKAGE} there when it is back")
             continue
         try:
             with open_shell(

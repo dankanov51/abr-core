@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright © 2026 Norvitex OÜ (AltaStor.com)
 
-"""A Proxmox VE cluster, or a single PVE node, as an AltaStor inventory.
+"""A Proxmox VE cluster, or a single PVE node, as an SYS-PROTECT inventory.
 
 abr-core reaches the cluster in two ways, both set up once from the root password (see setup.py):
 
@@ -418,7 +418,7 @@ class PveAccess:
             if str(node.get("name") or "").lower() == str(name or "").lower():
                 return node
         raise PveError(
-            f"Node {name} is not one AltaStor knows in this cluster. If it joined the cluster since, run inventory "
+            f"Node {name} is not one SYS-PROTECT knows in this cluster. If it joined the cluster since, run inventory "
             "rescan, which reads its address and host keys from the cluster"
         )
 
@@ -440,7 +440,7 @@ def access_from_record(record: Mapping[str, Any]) -> PveAccess:
     )
     if not access.host or not access.token_id or not access.token_secret or not access.ssh_key:
         raise PveError(
-            "This Proxmox VE inventory has not been set up: AltaStor has no API token or SSH key for it. Run "
+            "This Proxmox VE inventory has not been set up: SYS-PROTECT has no API token or SSH key for it. Run "
             "inventory edit with the root password to set it up again"
         )
     return access
@@ -660,7 +660,7 @@ class PveNode(Hypervisor):
 
     def guest_ip_address(self, node: str, vm_id: str) -> str | None:
         """The VM's address as its QEMU guest agent reports it, None when the agent does not answer. PVE 9 asks for
-        VM.GuestAgent.Audit, which clusters set up before it was added to AltaStor's role lack until set up again."""
+        VM.GuestAgent.Audit, which clusters set up before it was added to SYS-PROTECT's role lack until set up again."""
         path = f"/nodes/{quote(node, safe='')}/qemu/{quote(str(vm_id), safe='')}/agent/network-get-interfaces"
         try:
             answer = self.api.get(path)
@@ -691,7 +691,7 @@ class PveNode(Hypervisor):
         try:
             answer = self.api.request("GET", "/access/permissions", {"path": path}).get("data") or {}
         except PveApiError as exc:
-            logger.warning("Could not read AltaStor's permissions on %s: %s", path, exc)
+            logger.warning("Could not read SYS-PROTECT's permissions on %s: %s", path, exc)
             return None
         privileges = answer.get(path) if isinstance(answer, Mapping) else None
         if isinstance(privileges, Mapping) and privileges.get("SDN.Use"):

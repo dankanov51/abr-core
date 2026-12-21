@@ -112,7 +112,7 @@ class RequestTests(unittest.TestCase):
                 PvePermissionError, r"GET /denied: Permission check failed \(/vms/9002, VM.Backup\)"
             ):
                 client.get("/denied")
-            with self.assertRaisesRegex(PveAuthError, "refused AltaStor's API token"):
+            with self.assertRaisesRegex(PveAuthError, "refused SYS-PROTECT's API token"):
                 client.get("/token")
             with self.assertRaisesRegex(PveApiError, "GET /vm: VM 9002 not running$") as raised:
                 client.get("/vm")
@@ -461,7 +461,7 @@ class PinnedCertificateTests(unittest.TestCase):
         self.assertEqual(self.headers[0]["Authorization"], "PVEAPIToken=abr@pve!abr=5e3c-secret")
 
     def test_another_certificate_is_refused_before_the_token_is_sent(self):
-        with self.assertRaisesRegex(PveCertificateError, "is not the one AltaStor trusts for this cluster"):
+        with self.assertRaisesRegex(PveCertificateError, "is not the one SYS-PROTECT trusts for this cluster"):
             self.call([_pem(self.other)])
         self.assertEqual(self.headers, [])
 

@@ -1556,7 +1556,7 @@ class SessionTests(unittest.TestCase):
             str(raised.exception),
             "node1 lost the connection to the S3 storage http://s3.example.com:9000 (bucket backups) while writing "
             "scsi0: vzdump of VM 9002 on node node1 failed: backup of drive-scsi0 failed: Error aborting multipart "
-            "upload: curlCode: 28, Timeout was reached. AltaStor could not remove scsi0 that this run wrote in "
+            "upload: curlCode: 28, Timeout was reached. SYS-PROTECT could not remove scsi0 that this run wrote in "
             "pve/web/task-1: delete it with an S3 client, for example aws s3 rm --recursive --endpoint-url "
             "http://s3.example.com:9000 s3://backups/pve/web/task-1/",
         )
@@ -1588,7 +1588,7 @@ class SessionTests(unittest.TestCase):
             "INFO: Starting Backup of VM 9002 (qemu)",
             FREEZE,
             THAW,
-            "ERROR: Backup of VM 9002 failed - the backup was stopped from AltaStor",
+            "ERROR: Backup of VM 9002 failed - the backup was stopped from SYS-PROTECT",
             "TASK ERROR: job errors",
         ]
         cluster.stop_during_task = True
@@ -1625,7 +1625,7 @@ class SessionTests(unittest.TestCase):
         last_removal = len(removed) - 1 - removed[::-1].index("/run/abr/backup-9002.json")
         self.assertLess(removed.index("clean-backup backup-9002"), last_removal)
         self.assertIn(
-            "The vzdump task ended without its clean-up; on node node1 AltaStor freed the fleecing images "
+            "The vzdump task ended without its clean-up; on node node1 SYS-PROTECT freed the fleecing images "
             "local-lvm:vm-9002-fleece-0; removed the lock backup of VM 9002",
             self.messages(),
         )
@@ -2036,7 +2036,7 @@ class LostS3Tests(unittest.TestCase):
     def test_backups_left_in_the_bucket_are_named_with_a_command_for_its_endpoint(self):
         self.assertEqual(
             pve_backup.left_in_storage(S3, "pve/web/task-1", ["scsi0", "scsi1"]),
-            f"AltaStor could not remove scsi0, scsi1 that this run wrote in pve/web/task-1: delete them with an S3 "
+            f"SYS-PROTECT could not remove scsi0, scsi1 that this run wrote in pve/web/task-1: delete them with an S3 "
             f"client, for example {self.COMMAND}",
         )
         aws = {"type": "s3", "metadata": {"s3": {"bucket": "backups"}}}
@@ -2066,7 +2066,7 @@ class LostS3Tests(unittest.TestCase):
             note = pve_backup._left_in_bucket(S3, "pve/web/task-1", ["scsi0"], [])
         self.assertEqual(
             note,
-            "AltaStor could not reach the S3 storage to remove what this run wrote in pve/web/task-1: once it answers, "
+            "SYS-PROTECT could not reach the S3 storage to remove what this run wrote in pve/web/task-1: once it answers, "
             f"delete what stays there with an S3 client, for example {self.COMMAND}",
         )
 

@@ -234,7 +234,7 @@ class LeftBehindShareTests(_SharesCase):
 
     def test_a_left_behind_share_that_cannot_be_removed_stops_the_new_one(self) -> None:
         self.configure("abr-orphan01$", "abr-smb-orphan01", os.path.realpath(self.folder))
-        self.broker.error = broker_client.BrokerRefused("refused", "the system account abr-smb-orphan01 is not one AltaStor Backup made")
+        self.broker.error = broker_client.BrokerRefused("refused", "the system account abr-smb-orphan01 is not one SYS-PROTECT Backup made")
 
         error = self.refused(self.share)
 
@@ -333,7 +333,7 @@ class RestoreTests(_SharesCase):
 
     def test_a_left_behind_share_that_cannot_be_removed_keeps_the_restore_for_the_next_start(self) -> None:
         self.left_behind()
-        self.broker.error = broker_client.BrokerRefused("refused", "the system account abr-smb-other001 is not one AltaStor Backup made")
+        self.broker.error = broker_client.BrokerRefused("refused", "the system account abr-smb-other001 is not one SYS-PROTECT Backup made")
 
         with self.assertLogs("python.srv", level=logging.WARNING) as logs:
             outcome = repository_shares.restore_shares()
@@ -342,7 +342,7 @@ class RestoreTests(_SharesCase):
         self.assertEqual([operation for operation, _ in self.broker.calls], ["remove-share"])
         output = "\n".join(logs.output)
         self.assertIn(
-            f"is not one AltaStor Backup made. Samba keeps sharing {os.path.realpath(self.folder)} as abr-other001$ for account "
+            f"is not one SYS-PROTECT Backup made. Samba keeps sharing {os.path.realpath(self.folder)} as abr-other001$ for account "
             f"abr-smb-other001, which no repository of this catalog records; remove the [abr-other001$] section from {self.conf} "
             "and the account abr-smb-other001 by hand, then restart the server to put the share back",
             output,

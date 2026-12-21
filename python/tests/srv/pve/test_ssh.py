@@ -31,11 +31,11 @@ from python.tests.srv.pve.fake_ssh import FakeSshNode, ed25519_host_key, key_lin
 
 class KeyTests(unittest.TestCase):
     def test_a_new_key_pair_is_ed25519_with_its_comment(self):
-        private, public = generate_key_pair("AltaStor pve-cluster")
+        private, public = generate_key_pair("SYS-PROTECT pve-cluster")
         self.assertTrue(private.startswith("-----BEGIN OPENSSH PRIVATE KEY-----"))
         self.assertTrue(public.startswith("ssh-ed25519 "))
-        self.assertTrue(public.endswith(" AltaStor pve-cluster"))
-        self.assertEqual(public_key_line(private, "AltaStor pve-cluster"), public)
+        self.assertTrue(public.endswith(" SYS-PROTECT pve-cluster"))
+        self.assertEqual(public_key_line(private, "SYS-PROTECT pve-cluster"), public)
 
     def test_a_fingerprint_reads_as_ssh_keygen_shows_it(self):
         _private, public = generate_key_pair("")
@@ -77,14 +77,14 @@ class NodeShellTests(unittest.TestCase):
     def test_a_node_without_the_pinned_key_is_refused_before_login(self):
         other = paramiko.RSAKey.generate(2048)
         with self.assertRaisesRegex(
-            SshHostKeyError, r"The SSH host key of 127.0.0.1 \(SHA256:.*\) is not the one AltaStor pinned"
+            SshHostKeyError, r"The SSH host key of 127.0.0.1 \(SHA256:.*\) is not the one SYS-PROTECT pinned"
         ):
             self.shell(host_keys=[key_line(other)]).connect()
         self.assertEqual(self.node.logins, [])
 
     def test_the_inventory_key_logs_in_once_it_is_authorized(self):
-        private, public = generate_key_pair("AltaStor")
-        with self.assertRaisesRegex(SshAuthError, "refused AltaStor's SSH key"):
+        private, public = generate_key_pair("SYS-PROTECT")
+        with self.assertRaisesRegex(SshAuthError, "refused SYS-PROTECT's SSH key"):
             self.shell(password=None, private_key=private).connect()
         self.node.authorized_keys.append(" ".join(public.split()[:2]))
         self.shell(password=None, private_key=private).connect()

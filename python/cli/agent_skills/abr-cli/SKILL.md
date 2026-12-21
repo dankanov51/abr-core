@@ -1,13 +1,13 @@
 ---
 name: abr-cli
-description: "Answer questions about AltaStor Backup & Replication (ABR) from the live server through its abr command line: backup jobs and their last runs, failed or warning sessions and their logs, backup chains and restore points of a VM, repositories and their free space, hypervisor inventories and their VMs, server health and clock, and the audit log. Use it when the user asks how their ABR backups are doing, why a backup failed, whether a VM is protected, or asks to start a job, a verification or a rescan."
+description: "Answer questions about SYS-PROTECT Backup & Replication (ABR) from the live server through its abr command line: backup jobs and their last runs, failed or warning sessions and their logs, backup chains and restore points of a VM, repositories and their free space, hypervisor inventories and their VMs, server health and clock, and the audit log. Use it when the user asks how their ABR backups are doing, why a backup failed, whether a VM is protected, or asks to start a job, a verification or a rescan."
 license: Apache-2.0
 compatibility: Needs the abr command (package altastor-backup-cli) where the agent runs shell commands, and a user who signs in with abr auth login. jq helps with large answers; python3 works too.
 ---
 
-# AltaStor Backup & Replication through the abr CLI
+# SYS-PROTECT Backup & Replication through the abr CLI
 
-AltaStor Backup & Replication (ABR) backs up the virtual machines of VMware vSphere, Hyper-V and Proxmox VE into
+SYS-PROTECT Backup & Replication (ABR) backs up the virtual machines of VMware vSphere, Hyper-V and Proxmox VE into
 repositories and restores them. The `abr` command calls the ABR server's REST API as the signed-in user, and the
 server allows only what that user's role allows.
 

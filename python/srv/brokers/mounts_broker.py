@@ -23,7 +23,7 @@ from python.srv.brokers.broker_core import (
     Operation,
 )
 
-DESCRIPTION = "Root broker that mounts and unmounts the remote SMB shares of AltaStor Backup repositories, one request per run."
+DESCRIPTION = "Root broker that mounts and unmounts the remote SMB shares of SYS-PROTECT Backup repositories, one request per run."
 MOUNTS_ROOT = Path("/run/altastor-backup-mounts")
 MOUNTINFO = Path("/proc/self/mountinfo")
 POINT_MODE = 0o555
@@ -393,7 +393,7 @@ def unmount_from_command_line(system: System) -> int:
         print(f"mounts_broker: the shares could not be unmounted: {getattr(exc, 'message', exc)}", file=sys.stderr)
         return UNMOUNT_FAILED
     if not result["unmounted"] and not result["lazily"] and not result["failed"]:
-        print("No AltaStor Backup shares to unmount.")
+        print("No SYS-PROTECT Backup shares to unmount.")
         return UNMOUNTED
     if result["unmounted"]:
         print(f"Unmounted {', '.join(result['unmounted'])}.")

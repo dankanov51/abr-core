@@ -1025,7 +1025,7 @@ def _check_bridges(cluster: PveNode, node: str, adapters: list[dict[str, Any]], 
         if refused is not None:
             user, path = refused
             raise PveRestoreError(
-                f"Network adapter {adapter['label']} would land on bridge {bridge}, which AltaStor may not use: its "
+                f"Network adapter {adapter['label']} would land on bridge {bridge}, which SYS-PROTECT may not use: its "
                 f"Proxmox VE user {user} has no SDN.Use on {path}, so node {node} does not list the bridge to it "
                 f"either. Give {user} SDN.Use on {path} in Proxmox VE, or {other}"
             )
@@ -1629,7 +1629,7 @@ def _lost_task(hypervisor: dict[str, Any], run_state: dict[str, Any], node: str,
     if task_succeeded(status):
         return (
             f"Restore task {upid} on node {node} ended OK after this session lost it: VM {vmid} is restored, but "
-            "AltaStor did not check it"
+            "SYS-PROTECT did not check it"
         )
     return ""
 
