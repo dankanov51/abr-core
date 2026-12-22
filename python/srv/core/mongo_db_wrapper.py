@@ -46,6 +46,9 @@ SESSIONS: dict[str, dict[str, Any]] = {}
 # Audit records when there is no catalog database, newest last.
 AUDIT_RECORDS: deque[dict[str, Any]] = deque(maxlen=10_000)
 SYSTEM_STATE: dict[str, dict[str, Any]] = {}
+# Backup agents on Windows clients and servers by ID, and the registration tokens they sign up with, by digest.
+AGENTS: dict[str, dict[str, Any]] = {}
+AGENT_TOKENS: dict[str, dict[str, Any]] = {}
 
 TASK_LOCK = threading.Lock()
 CATALOG_LOCK = threading.RLock()
@@ -1217,3 +1220,57 @@ def update_hypervisor_fields(
 
         HYPERVISORS[hypervisor_id] = normalized
         return normalized
+
+
+def _load_by_key(collection: str, key: str) -> dict[str, dict[str, Any]]:
+    db = get_database()
+    if db is None:
+        return {}
+    return {
+        item[key]: _normalize_record(item)
+        for item in db.find(collection, {})
+        if isinstance(item, dict) and isinstance(item.get(key), str)
+    }
+
+
+def load_agents() -> dict[str, dict[str, Any]]:
+    return _load_by_key("agents", "id")
+
+
+def load_agent_tokens() -> dict[str, dict[str, Any]]:
+    return _load_by_key("agent_tokens", "digest")
+
+
+def persist_agent(record: dict[str, Any]) -> None:
+    """An agent keeps only the digest of its key, so the record holds no secret to encrypt."""
+    normalized = _normalize_record(record)
+    with CATALOG_LOCK:
+        db = get_database()
+        if db is not None:
+            _run_db_write(lambda: db.upsert("agents", "id", normalized))
+        AGENTS[normalized["id"]] = normalized
+
+
+def delete_agent(agent_id: str) -> None:
+    with CATALOG_LOCK:
+        db = get_database()
+        if db is not None:
+            _run_db_write(lambda: db.delete("agents", "id", agent_id))
+        AGENTS.pop(agent_id, None)
+
+
+def persist_agent_token(record: dict[str, Any]) -> None:
+    normalized = _normalize_record(record)
+    with CATALOG_LOCK:
+        db = get_database()
+        if db is not None:
+            _run_db_write(lambda: db.upsert("agent_tokens", "digest", normalized))
+        AGENT_TOKENS[normalized["digest"]] = normalized
+
+
+def delete_agent_token(digest: str) -> None:
+    with CATALOG_LOCK:
+        db = get_database()
+        if db is not None:
+            _run_db_write(lambda: db.delete("agent_tokens", "digest", digest))
+        AGENT_TOKENS.pop(digest, None)

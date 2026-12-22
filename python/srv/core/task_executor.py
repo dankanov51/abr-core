@@ -67,6 +67,7 @@ def run_task(
 
     from python.srv.services import backup_retries, config_backups
     from python.srv.services.inventory_backup import job_settings as inventory_backup_settings
+    from python.srv.services.file_backup import job_settings as file_backup_settings
     from python.srv.services.backup_copy import (
         BackupCopyValidationError,
         is_backup_copy_task,
@@ -88,9 +89,10 @@ def run_task(
     replication = replication_session.is_replication_task(task)
     config_backup = config_backups.is_config_backup_task(task)
     inventory_backup = inventory_backup_settings.is_inventory_backup_task(task)
+    file_backup = file_backup_settings.is_file_backup_task(task)
     plugin = (
         None
-        if synthetic_full or backup_copy or replication or config_backup or inventory_backup
+        if synthetic_full or backup_copy or replication or config_backup or inventory_backup or file_backup
         else build_hypervisor_plugin(hypervisor)
     )
     worker_mode = (
@@ -104,6 +106,8 @@ def run_task(
         if config_backup
         else inventory_backup_settings.WORKER_MODE
         if inventory_backup
+        else file_backup_settings.WORKER_MODE
+        if file_backup
         else worker_mode_for_kind(hypervisor_kind)
     )
 
@@ -120,6 +124,10 @@ def run_task(
             from python.srv.services.inventory_backup import job as inventory_backup_job
 
             result = inventory_backup_job.run_inventory_backup(task, progress_callback=progress_callback)
+        elif file_backup:
+            from python.srv.services.file_backup import job as file_backup_job
+
+            result = file_backup_job.run_file_backup(task, progress_callback=progress_callback)
         elif synthetic_full:
             result = run_synthetic_full(task, progress_callback=progress_callback)
         elif task_type == "backup":

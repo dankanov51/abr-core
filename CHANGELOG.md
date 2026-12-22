@@ -14,6 +14,26 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The inventory source "Windows Client / Server", first stage: backup agents on Windows clients and servers sign up
+  with the server and report their machine and volumes. The console takes a registration token (valid 1 to 30 days,
+  for any number of machines) with the `msiexec` line that installs and signs up the agent, and downloads the agent's
+  installer `abr-agent.msi` from `ALTASTOR_AGENT_MSI_PATH` or `tools/abr-agent/`. The agent opens every connection
+  itself (`/agent/v1/register`, `/agent/v1/heartbeat`), so the server needs no access to the machine and no Windows
+  credentials; only digests of tokens and agent keys are kept. With msitools on the server the console downloads an MSI
+  with the server, its fingerprint and the token written in, which installs and signs up with a double click. API under `/api/v1/agents`, with the inventory rights.
+  Backup and restore follow. [doc/WindowsAgent.md](doc/WindowsAgent.md) describes it.
+- File-backup jobs for Windows machines with the backup agent (`POST /api/v1/jobs/file-backup`, job type
+  `file-backup`): the folders and exclusions of one machine go into one local, SMB or S3 repository, daily at 22:00 by
+  default, keeping 14 backups. A run hands the agent an order with its next report; the agent sends a tar archive in
+  parts through the server (`/agent/v1/orders/{id}/parts` and `/finish`), which checks its SHA-256 and stores it in
+  the repository's folder `.abr-files`: as a plain `.tar` file in a local or SMB repository, with no disk tool needed,
+  and through the disk tool in an S3 one. Files the agent could not read are warnings of the session.
+- Restoring the files of Windows machines with the backup agent: every backup a file-backup job keeps is a restore
+  point (`files:<repository>:<name>`, listed by `GET /api/v1/agents/{id}/backups`) that opens in a file-level restore
+  session read straight from the archive, without nbdkit or libguestfs, to browse, search and download as zip or
+  tar.gz. `POST /api/v1/restore/files/sessions/{id}/restores` writes a selection back to a machine through its agent
+  (1.2.0 or later), where the files were or below a folder, replacing files that are there only when asked; the
+  restore is a session of type `file-restore`. [doc/WindowsAgent.md](doc/WindowsAgent.md) describes it.
 - An agent skill for AI agents with a shell, such as Claude Code: `abr-cli` in the Agent Skills format, shipped with
   the CLI in `/opt/altastor-backup/python/cli/agent_skills`. It teaches the agent to answer questions about the server
   with `abr --output json` read commands, to start a job, a verification or a rescan only when the user asks, and never
@@ -241,6 +261,9 @@ All notable changes to this project are documented in this file.
   `tpm_enabled` and whether the option is available.
 
 ### Changed
+
+- "Backup tool not found" now says what to do: S3 repositories and disk backups need abr-vmdk-tool, built from
+  abr-disk-tools and named with `ALTASTOR_DISK_TOOL_PATH` or linked to the path the message gives.
 
 - Proxmox VE: the backup server takes the node helper out of the abr-pve-backup package once per package file, not
   for every backup and restore, which took about 0.1 s each.

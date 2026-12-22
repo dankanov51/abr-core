@@ -20,6 +20,7 @@ from python.srv.core.utils import utc_now
 from python.srv.plugins.vcenter import disk_transport
 from python.srv.services import config_backups
 from python.srv.services.inventory_backup import job_settings as inventory_backup_settings
+from python.srv.services.file_backup import job_settings as file_backup_settings
 from python.srv.services.api_errors import api_error
 from python.srv.services.backup_copy import (
     create_copy_sessions,
@@ -475,6 +476,22 @@ def start_job_record(
             f"Inventory-backup job {job.get('name')} is already running (session {active[0]['id'] if active else ''})",
             session_id=active[0]["id"] if active else None,
         )
+    if job["job_type"] == file_backup_settings.JOB_TYPE:
+        common._ensure(
+            not (force_full or force_synthetic or target_repository_id),
+            422,
+            "invalid_job",
+            f"{job.get('name')} is a file-backup job: each run backs up the folders whole, so there is no active or "
+            "synthetic full to start; abr job start runs it without options",
+        )
+        active = session_records._active_sessions_for_job(str(job["id"]))
+        common._ensure(
+            not active,
+            409,
+            "job_already_running",
+            f"File-backup job {job.get('name')} is already running (session {active[0]['id'] if active else ''})",
+            session_id=active[0]["id"] if active else None,
+        )
     if force_synthetic and job["job_type"] not in ("backup-copy", replication_settings.REPLICATION_JOB_TYPE):
         _ensure_chain_can_be_merged(job)
     if job["job_type"] == "backup-copy":
@@ -507,6 +524,10 @@ def start_job_record(
         from python.srv.services.inventory_backup import job as inventory_backup_job
 
         sessions.append(inventory_backup_job.create_inventory_backup_session(job, trigger="manual", run_id=run_id))
+    elif job["job_type"] == file_backup_settings.JOB_TYPE:
+        from python.srv.services.file_backup import job as file_backup_job
+
+        sessions.append(file_backup_job.create_file_backup_session(job, trigger="manual", run_id=run_id))
     elif job["job_type"] == "backup-copy":
         sessions.extend(
             create_copy_sessions(

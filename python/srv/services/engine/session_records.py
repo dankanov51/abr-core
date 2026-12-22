@@ -28,7 +28,8 @@ _JOB_LOG_LINE = re.compile(r"^Job (.+?): ")
 
 # A run of a job has the job's type, so every job type is listed here. The other sessions have types of their own.
 SESSION_TYPES = (
-    "backup", "backup-copy", "replication", "config-backup", "inventory-backup", "restore", "verify", "delete",
+    "backup", "backup-copy", "replication", "config-backup", "inventory-backup", "file-backup", "file-restore", "restore", "verify",
+    "delete",
     "file_browse",
 )
 
@@ -226,6 +227,9 @@ def session_to_dto(task: dict[str, Any], *, include_logs: bool = True) -> dict[s
         dto["replication"] = _replication_report(task, result)
     if str(task.get("task_type") or "") == "repository-rebuild":
         dto["rebuild"] = result.get("report") if isinstance(result.get("report"), dict) else None
+    if str(task.get("task_type") or "") == "file-restore":
+        dto["file_restore"] = result.get("file_restore") if isinstance(result.get("file_restore"), dict) else {}
+        dto["restore_point_id"] = parameters.get("point_id")
     if str(task.get("task_type") or "") == "file_browse":
         dto["file_browse"] = result.get("file_browse") if isinstance(result.get("file_browse"), dict) else {}
         dto["restore_point_id"] = parameters.get("point_id")

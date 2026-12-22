@@ -47,6 +47,7 @@ import uvicorn
 
 from python.srv.services.engine import inventory_tree, system_info
 
+from .api import agents as agents_api
 from .api import audit as audit_api
 from .api import auth as auth_api
 from .api import backups as backups_api
@@ -66,6 +67,8 @@ from .api.schemas import HealthDTO
 from .core import tls_renewal
 from .core.job_scheduler import JobScheduler
 from .core.mongo_db_wrapper import (
+    AGENT_TOKENS,
+    AGENTS,
     BACKUPS,
     CATALOG_UNAVAILABLE_MESSAGE,
     CUSTOM_ROLES,
@@ -78,6 +81,8 @@ from .core.mongo_db_wrapper import (
     USERS,
     close_database,
     database_answers,
+    load_agent_tokens,
+    load_agents,
     load_backups,
     load_custom_roles,
     load_jobs,
@@ -357,6 +362,10 @@ async def lifespan(_: FastAPI):
         CUSTOM_ROLES.update(load_custom_roles())
         USERS.clear()
         USERS.update(load_users())
+        AGENTS.clear()
+        AGENTS.update(load_agents())
+        AGENT_TOKENS.clear()
+        AGENT_TOKENS.update(load_agent_tokens())
         try:
             roled = auth_service.backfill_user_roles()
             if roled:
@@ -619,6 +628,7 @@ for domain in (
     audit_api,
     repositories_api,
     inventories_api,
+    agents_api,
     jobs_api,
     inventory_backups_api,
     sessions_api,
@@ -630,6 +640,7 @@ for domain in (
 ):
     app.include_router(domain.router)
 app.include_router(restore_files_api.download_router)
+app.include_router(agents_api.agent_router)
 app.include_router(dashboard_router)
 
 

@@ -7,6 +7,7 @@ srv.core.task_executor -> srv.services.backup_retries
 srv.core.task_executor -> srv.services.config_backups
 srv.core.task_executor -> srv.services.engine.replica_update
 srv.core.task_executor -> srv.services.engine.replication_session
+srv.core.task_executor -> srv.services.file_backup.job
 srv.core.task_executor -> srv.services.inventory_backup.job
 srv.core.task_executor -> srv.services.synthetic_full
 srv.plugins -> srv.plugins.hyperv.hyperv
@@ -253,6 +254,7 @@ srv.services.engine.job_start -> srv.services.engine.replication_settings
 srv.services.engine.job_start -> srv.services.engine.repository_records
 srv.services.engine.job_start -> srv.services.engine.schedules
 srv.services.engine.job_start -> srv.services.engine.session_records
+srv.services.engine.job_start -> srv.services.file_backup.job
 srv.services.engine.job_start -> srv.services.inventory_backup.job
 srv.services.engine.job_start -> srv.services.inventory_management
 srv.services.engine.job_start -> srv.services.session_manifests
@@ -408,6 +410,11 @@ srv.services.engine.system_info -> srv.core.mongo_db_wrapper
 srv.services.engine.system_info -> srv.services.clock_guard
 srv.services.engine.vm_platforms -> srv.services.engine.common
 srv.services.engine.vm_platforms -> srv.services.inventory_management
+srv.services.file_backup.job -> srv.core.mongo_db_wrapper
+srv.services.file_backup.job -> srv.services.engine.job_records
+srv.services.file_backup.job -> srv.services.engine.repository_records
+srv.services.file_backup.job -> srv.services.engine.session_records
+srv.services.file_backup.job -> srv.services.share_mount
 srv.services.inventory_backup.job -> srv.core.mongo_db_wrapper
 srv.services.inventory_backup.job -> srv.services.auth_service
 srv.services.inventory_backup.job -> srv.services.engine.inventory_records
