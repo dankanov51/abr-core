@@ -20,6 +20,7 @@ from python.srv.plugins.vcenter import disk_transport
 from python.srv.plugins.vcenter.vcenter_backup import QUIESCE_FAILURE_ACTIONS
 from python.srv.services import config_backups
 from python.srv.services.inventory_backup import job_settings as inventory_backup_settings
+from python.srv.services.file_backup import job_settings as file_backup_settings
 from python.srv.services.api_errors import api_error
 from python.srv.services.engine import (
     common,
@@ -160,6 +161,14 @@ def normalize_job_record(record: dict[str, Any]) -> dict[str, Any]:
     if item["job_type"] == inventory_backup_settings.JOB_TYPE:
         inventory_backup_settings.normalize_inventory_backup_fields(
             item, lambda value: str((REPOSITORIES.get(value) or {}).get("name") or "")
+        )
+    if item["job_type"] == file_backup_settings.JOB_TYPE:
+        from python.srv.core.mongo_db_wrapper import AGENTS
+
+        file_backup_settings.normalize_file_backup_fields(
+            item,
+            lambda value: str((REPOSITORIES.get(value) or {}).get("name") or ""),
+            lambda value: str((AGENTS.get(value) or {}).get("hostname") or ""),
         )
     raw_schedule = item.get("schedule") if isinstance(item.get("schedule"), dict) else None
     if raw_schedule is None and isinstance(metadata.get("schedule"), dict):

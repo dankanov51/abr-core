@@ -179,6 +179,8 @@ class Database:
             "resources": "resource_key",
             "system_state": "id",
             "manifests": "id",
+            "agents": "id",
+            "agent_tokens": "digest",
         }
         for collection, field in specs.items():
             self._db[collection].create_index([(field, ASCENDING)], unique=True, name=f"uq_{field}")
