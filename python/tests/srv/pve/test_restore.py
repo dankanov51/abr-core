@@ -914,7 +914,7 @@ class SessionTests(unittest.TestCase):
     def test_a_restore_whose_lost_task_ended_well_keeps_the_vm(self):
         cluster, message = self.lost_restore({"status": "stopped", "exitstatus": "OK"})
         self.assertIn(
-            f"Restore task {UPID} on node {NODE} ended OK after this session lost it: VM 120 is restored, but AltaStor "
+            f"Restore task {UPID} on node {NODE} ended OK after this session lost it: VM 120 is restored, but SYS-PROTECT "
             "did not check it",
             message,
         )
@@ -1644,7 +1644,7 @@ class SessionTests(unittest.TestCase):
 
         self.assertEqual(
             str(raised.exception),
-            "Network adapter net1 would land on bridge vmbr1, which AltaStor may not use: its Proxmox VE user abr@pve "
+            "Network adapter net1 would land on bridge vmbr1, which SYS-PROTECT may not use: its Proxmox VE user abr@pve "
             f"has no SDN.Use on /sdn/zones/localnetwork/vmbr1, so node {NODE} does not list the bridge to it either. "
             "Give abr@pve SDN.Use on /sdn/zones/localnetwork/vmbr1 in Proxmox VE, or restore the VM as a new VM and "
             "map the adapter to one of vmbr0",
@@ -1661,7 +1661,7 @@ class SessionTests(unittest.TestCase):
             self.run_session(cluster)
 
         message = str(raised.exception)
-        self.assertIn("which AltaStor may not use: its Proxmox VE user abr@pve has no SDN.Use", message)
+        self.assertIn("which SYS-PROTECT may not use: its Proxmox VE user abr@pve has no SDN.Use", message)
         self.assertTrue(message.endswith("or map it to one of vmbr0"), message)
         self.assertNotIn("does not have", message)
         self.assertEqual(cluster.api.started, [])

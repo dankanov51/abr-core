@@ -100,7 +100,7 @@ def check_root_user(username: str) -> None:
     if str(username or "").strip() not in ROOT_USERS:
         raise ValueError(
             "A Proxmox VE inventory is added with root's password (user root@pam), used once to set the cluster up "
-            "for AltaStor; AltaStor then uses its own SSH key and API token"
+            "for SYS-PROTECT; SYS-PROTECT then uses its own SSH key and API token"
         )
 
 
@@ -142,7 +142,7 @@ def _registration_error(exc: BaseException, address: str) -> PveRegistrationErro
         message, reason = str(exc), "auth"
     elif isinstance(exc, PvePermissionError):
         message = (
-            f"{exc}. AltaStor's PVE user lacks a privilege; run inventory edit with the root password to set its role "
+            f"{exc}. SYS-PROTECT's PVE user lacks a privilege; run inventory edit with the root password to set its role "
             "up again"
         )
         reason = "permission"
@@ -258,7 +258,7 @@ def check_node_access(node: PveNode) -> None:
 
 
 def refresh_access(record: dict[str, Any]) -> list[str]:
-    """Brings the inventory's nodes and API certificates up to date, read over SSH from the first node AltaStor has
+    """Brings the inventory's nodes and API certificates up to date, read over SSH from the first node SYS-PROTECT has
     pinned that answers: a node that joined gets its address and host keys, a node that left goes, and renewed
     certificates replace the old ones. No password is needed. Changes the record's metadata in place, for the caller
     to save; returns what changed."""
@@ -290,7 +290,7 @@ def refresh_access(record: dict[str, Any]) -> list[str]:
 
     known = {str(node.get("name")): node for node in access.nodes}
     current = {node["name"]: node for node in nodes}
-    changes = ["the SSH key now runs only AltaStor's node helper"] if restricted else []
+    changes = ["the SSH key now runs only SYS-PROTECT's node helper"] if restricted else []
     changes += [f"node {name} at {node['address']} joined" for name, node in current.items() if name not in known]
     changes += [f"node {name} left" for name in known if name not in current]
     changes += [
@@ -336,7 +336,7 @@ def release(record: Mapping[str, Any]) -> list[str]:
         logger.info("Proxmox VE inventory %s: removed %s", record.get("name"), ", ".join(removed) or "nothing")
         return []
     warning = (
-        f"Could not remove AltaStor's API token and SSH key from the Proxmox VE cluster ({'; '.join(failures)}). "
+        f"Could not remove SYS-PROTECT's API token and SSH key from the Proxmox VE cluster ({'; '.join(failures)}). "
         f"Remove the token abr@pve!{token_name(inventory_id)} and the root SSH key marked {inventory_id} by hand"
         + (f", and the storage with pvesm remove {access.storage}" if access.storage != "abr" else "")
     )

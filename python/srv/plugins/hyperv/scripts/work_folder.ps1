@@ -140,7 +140,7 @@ function Protect-AbrWorkFolder([string]$Folder) {
                 $state.unsafe += "$($parent.FullName) is owned by $(Get-AbrAccountName $owner), who can replace the folders in it"
                 continue
             }
-            # The folder right above is AltaStor's own, so it is given to the administrators.
+            # The folder right above is SYS-PROTECT's own, so it is given to the administrators.
             $security = New-Object Security.AccessControl.DirectorySecurity
             $security.SetOwner((New-Object Security.Principal.SecurityIdentifier $AbrAdministratorsSid))
             try { [IO.Directory]::SetAccessControl($parent.FullName, $security) }

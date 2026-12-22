@@ -338,7 +338,7 @@ def disk_tool_takes_library_file(tool_path: Path | None = None) -> bool:
 def library_unsupported_message() -> str:
     return (
         f"abr-vmdk-tool on this server does not take a VDDK library file ({LIBRARY_VARIABLE}). Install a newer "
-        "AltaStor Backup build, or leave the VDDK library at its default"
+        "SYS-PROTECT Backup build, or leave the VDDK library at its default"
     )
 
 
@@ -508,7 +508,7 @@ def transport_problem(transport: str, tool_path: Path | None = None, *, library:
     if transport == SOAP and not disk_tool_has_soap_api(launcher):
         return (
             "The vSphere SOAP transport is not available: abr-vmdk-tool on this server has no --api soap. "
-            "Install a newer AltaStor Backup build, or use the VDDK transport"
+            "Install a newer SYS-PROTECT Backup build, or use the VDDK transport"
         )
     if transport == VDDK and not library:
         library = explicit_library(str(unset_library(launcher)), FROM_DIRECTORY, launcher)

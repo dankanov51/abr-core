@@ -234,7 +234,7 @@ class RegistrationTests(unittest.TestCase):
         created = self.add()
         HYPERVISORS[created["id"]]["metadata"]["pve"]["ssh_port"] = 2222
         for failure in (
-            SshHostKeyError("The SSH host key of pve1.example.com (SHA256:x) is not the one AltaStor pinned for this node"),
+            SshHostKeyError("The SSH host key of pve1.example.com (SHA256:x) is not the one SYS-PROTECT pinned for this node"),
             PveSetupError("Node node2 at pve2.example.com: SSH to pve2.example.com failed: Connection reset by peer"),
         ):
             if isinstance(failure, PveSetupError):
@@ -322,7 +322,7 @@ class RegistrationTests(unittest.TestCase):
 
     def test_editing_without_the_password_records_a_failed_check_as_the_status(self):
         created = self.add()
-        refused = pve_inventory.PveRegistrationError("root@pve1.example.com:22 refused AltaStor's SSH key", reason="auth")
+        refused = pve_inventory.PveRegistrationError("root@pve1.example.com:22 refused SYS-PROTECT's SSH key", reason="auth")
         with patch.object(pve_inventory, "test_connection", side_effect=refused):
             edited = engine_inventory_admin.edit_inventory_record(created["id"], {"port": 8007})
 
@@ -528,7 +528,7 @@ class FakeShell:
 
 
 TOKEN_REFUSED = (
-    "GET /cluster/resources: Authentication failed!. The PVE API refused AltaStor's API token: it was removed, "
+    "GET /cluster/resources: Authentication failed!. The PVE API refused SYS-PROTECT's API token: it was removed, "
     "expired or replaced"
 )
 SET_UP_AGAIN = ". Set the cluster up again with abr inventory edit --password and root's password"
@@ -687,7 +687,7 @@ class DiscoveryTests(unittest.TestCase):
     def test_a_node_that_refuses_the_key_fails_the_discovery_naming_it_and_the_fix(self):
         node = FakeNode(
             online={"node1": True, "node2": True},
-            failures={"node2": SshAuthError("root@pve2.example.com:22 refused AltaStor's SSH key: Authentication failed")},
+            failures={"node2": SshAuthError("root@pve2.example.com:22 refused SYS-PROTECT's SSH key: Authentication failed")},
         )
         with self.assertRaises(PveError) as raised, self.assertLogs("python.srv.services.discovery", "WARNING"):
             self.resources(node)
@@ -695,7 +695,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(
             str(raised.exception),
             "SSH to the cluster's nodes fails, so no backup or restore can run on them: node2: root@pve2.example.com:22 "
-            "refused AltaStor's SSH key: Authentication failed. Set the cluster up again with abr inventory edit "
+            "refused SYS-PROTECT's SSH key: Authentication failed. Set the cluster up again with abr inventory edit "
             "--password and root's password",
         )
         self.assertEqual(node.asked, ["node1", "node2"])
@@ -715,7 +715,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual((str(raised.exception), raised.exception.reason), (TOKEN_REFUSED + SET_UP_AGAIN, "auth"))
 
     def test_a_node_that_refuses_the_key_fails_the_connection_test_naming_it_and_the_fix(self):
-        refused = "root@pve1.example.com:22 refused AltaStor's SSH key: Authentication failed"
+        refused = "root@pve1.example.com:22 refused SYS-PROTECT's SSH key: Authentication failed"
         node = FakeNode(failures={"node1": SshAuthError(refused)})
         with patch.object(PveNode, "from_record", return_value=node), self.assertRaises(pve_inventory.PveRegistrationError) as raised:
             pve_inventory.test_connection(self.RECORD)

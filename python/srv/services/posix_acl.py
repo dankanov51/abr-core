@@ -467,7 +467,7 @@ def probe_share(root: Path, share_account: str, as_share: Callable[[str], str | 
 
     with tempfile.TemporaryDirectory(prefix="abr-share-probe-") as work:
         data, copy = Path(work) / "probe", Path(work) / "read"
-        data.write_bytes(b"AltaStor Backup protected share probe\n")
+        data.write_bytes(b"SYS-PROTECT Backup protected share probe\n")
 
         def writes_into(where: Path) -> bool:
             name = remote(where / "abr-check.bin")

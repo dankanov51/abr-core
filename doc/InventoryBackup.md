@@ -3,8 +3,8 @@
 A backup of the VMs does not bring a lost cluster back. The storage definitions, users and permissions, HA, firewall
 and SDN settings, the network of each node and the keys that make the nodes a cluster are not in it. An **inventory
 backup** holds them. An inventory-backup job takes one of an inventory on a schedule and stores it encrypted in the
-repositories that hold the inventory's VM backups. After a failure, AltaStor writes a restore guide from the backup,
-with the cluster's own names, addresses, disks and files, and the administrator follows it. AltaStor changes nothing
+repositories that hold the inventory's VM backups. After a failure, SYS-PROTECT writes a restore guide from the backup,
+with the cluster's own names, addresses, disks and files, and the administrator follows it. SYS-PROTECT changes nothing
 on the nodes itself.
 
 Proxmox VE 9 is the first platform. The job, the format and the commands are the same for every platform that will
@@ -29,7 +29,7 @@ Not in it: the VMs' disks (the VM backups hold them), account passwords, `/etc/l
 subscription key, and anything a node does not list. A file over 1 MiB on a node, or 8 MiB in `/etc/pve`, is listed as
 too large and left out.
 
-The node helper reads the files for AltaStor over SSH, through the same forced command as the backups. It only reads:
+The node helper reads the files for SYS-PROTECT over SSH, through the same forced command as the backups. It only reads:
 it writes no file on the node, not even a temporary one, follows no link and logs no content. It never opens the
 cluster database through SQLite: it reads `config.db` and its WAL as files and takes them only when two reads of the
 database are equal, and the backup server makes the single-file copy and checks it. A node that does not answer is
@@ -120,7 +120,7 @@ where each runs, why, and the commands to type. With `--output json` the same co
 guests of a node or cluster; a longer list is counted, its ABR step lists their files with `abr inventory-backup files`,
 and the data holds every guest. The rules the guides keep come from rehearsals on a cluster of two nodes with a QDevice:
 
-- **Same name and address.** The cluster and AltaStor know a node by them; renaming is not covered.
+- **Same name and address.** The cluster and SYS-PROTECT know a node by them; renaming is not covered.
 - **Keep the QDevice.** `pvecm qdevice remove` is refused while a node is offline. The node's own QDevice files and the
   `corosync-qdevice` package bring its vote back.
 - **Host ID.** On a node with a ZFS root the new installation's root pool records its own host ID, and the old
@@ -132,7 +132,7 @@ and the data holds every guest. The rules the guides keep come from rehearsals o
   restored one: keep the old nodes off or wiped until every node has the copy.
 - **A database copy from a healthy node.** Copying the live `config.db` by hand can catch it half written, and stopping
   `pve-cluster` on a node that runs HA guests can get it fenced. The inventory-backup job takes a safe copy.
-- **The AltaStor package before any storage edit.** On a node without it, the next change of `storage.cfg` drops the
+- **The SYS-PROTECT package before any storage edit.** On a node without it, the next change of `storage.cfg` drops the
   `abr` storage for the whole cluster. The guides set the cluster up again with `abr inventory edit --password`, which
   installs it on every node.
 
@@ -156,6 +156,6 @@ inventory has its credentials.
 | No node reported a quorum | The cluster part comes from a node that was not quorate and may hold an old state |
 | The database could not be copied, or recovered | The file tree is in the backup and is what a restore without the database copy starts from |
 | N files differ between the database copy and the file tree | The cluster changed while it was read; the next run takes a new copy. The `lrm_status` file of each node, which Proxmox rewrites every ten seconds, is not compared |
-| The node helper is too old to collect the configuration | AltaStor updates the helper before each run; when that is refused, set the cluster up again with `abr inventory edit --password` |
+| The node helper is too old to collect the configuration | SYS-PROTECT updates the helper before each run; when that is refused, set the cluster up again with `abr inventory edit --password` |
 | A file is too large | It is listed in the session and left out; move large files out of the listed folders |
 | 422 `wrong_password` or `password_required` | Give the password the backup was made with, or its recovery key |

@@ -265,7 +265,7 @@ class AddShareRefusalTests(_BrokerCase):
 
         error = self.refused(self.add)
 
-        self.assertIn("is not one AltaStor Backup made", error.message)
+        self.assertIn("is not one SYS-PROTECT Backup made", error.message)
         self.assertIn("the previous Samba configuration is restored", error.message)
         self.assertEqual(self.system.accounts, {USER: "Someone else"})
         self.assertEqual(self.system.smb_conf.read_text(), SMB_CONF_TEXT)
@@ -518,7 +518,7 @@ class RemoveShareTests(_BrokerCase):
         self.add()
         self.system.accounts[USER] = "Someone else"
 
-        self.assertIn("is not one AltaStor Backup made", self.refused(self.remove).message)
+        self.assertIn("is not one SYS-PROTECT Backup made", self.refused(self.remove).message)
         self.assertEqual(sorted(self.ours()), [SHARE])
 
     def test_a_share_of_another_account_is_left_alone(self) -> None:
@@ -644,7 +644,7 @@ class CloseSharesTests(_BrokerCase):
 
         self.assertEqual(code, shares_broker.CLOSED)
         self.assertIn(", ".join(sorted([SHARE, OTHER_SHARE])), out)
-        self.assertIn(f"Removed the accounts of AltaStor Backup: {', '.join(sorted([USER, OTHER_USER]))}.", out)
+        self.assertIn(f"Removed the accounts of SYS-PROTECT Backup: {', '.join(sorted([USER, OTHER_USER]))}.", out)
         self.assertEqual(self.system.smb_conf.read_text(), SMB_CONF_TEXT)
         self.assertFalse(self.system.shares_conf.exists())
         self.assertEqual((self.system.accounts, self.system.samba_accounts), ({}, {}))
@@ -660,7 +660,7 @@ class CloseSharesTests(_BrokerCase):
         code, out, _err = self.close()
 
         self.assertEqual(code, shares_broker.CLOSED)
-        self.assertIn(f"Kept {foreign}: not made by AltaStor Backup.", out)
+        self.assertIn(f"Kept {foreign}: not made by SYS-PROTECT Backup.", out)
         self.assertEqual(self.system.accounts, {foreign: "Someone else"})
         self.assertEqual(self.system.samba_accounts, {foreign: "theirs"})
 
@@ -673,8 +673,8 @@ class CloseSharesTests(_BrokerCase):
         code, out, _err = self.close()
 
         self.assertEqual(code, shares_broker.CLOSED)
-        self.assertIn("No AltaStor Backup shares to close.", out)
-        self.assertIn(f"Removed the accounts of AltaStor Backup: {older}, {samba_only}.", out)
+        self.assertIn("No SYS-PROTECT Backup shares to close.", out)
+        self.assertIn(f"Removed the accounts of SYS-PROTECT Backup: {older}, {samba_only}.", out)
         self.assertEqual((self.system.accounts, self.system.samba_accounts), ({}, {}))
 
     def test_other_accounts_are_never_listed_for_removal(self) -> None:
@@ -742,7 +742,7 @@ class CloseSharesTests(_BrokerCase):
         code, out, err = self.close()
 
         self.assertEqual(code, shares_broker.CLOSED, err)
-        self.assertIn(f"Removed the accounts of AltaStor Backup: {USER}.", out)
+        self.assertIn(f"Removed the accounts of SYS-PROTECT Backup: {USER}.", out)
         self.assertEqual(self.entries(uid, *items), [])
         self.assertNotIn(USER, self.system.accounts)
         self.assertNotIn(USER, self.system.samba_accounts)
@@ -797,6 +797,15 @@ class CloseSharesTests(_BrokerCase):
         self.assertIn(USER, out)
         self.assertNotIn(USER, self.system.accounts)
 
+    def test_an_account_marked_before_the_rebrand_is_kept_too(self) -> None:
+        self.system.accounts[USER] = "AltaStor Backup SMB share, ACL entries left"
+
+        code, _out, err = self.close()
+
+        self.assertEqual(code, shares_broker.ACCOUNTS_LEFT)
+        self.assertIn(USER, self.system.accounts)
+        self.assertIn(f"{USER} is kept as a system account: an earlier removal left its ACL entries", err)
+
     def test_a_folder_that_cannot_be_listed_keeps_the_account(self) -> None:
         self.add(protected="yes")
         self.as_nobody()
@@ -833,13 +842,13 @@ class CloseSharesTests(_BrokerCase):
         code, out, err = self.close()
 
         self.assertEqual(code, shares_broker.CLOSED, err)
-        self.assertIn(f"Removed the accounts of AltaStor Backup: {USER}.", out)
+        self.assertIn(f"Removed the accounts of SYS-PROTECT Backup: {USER}.", out)
         self.assertNotIn(USER, self.system.accounts)
 
     def test_nothing_to_close_succeeds_and_changes_nothing(self) -> None:
         code, out, _err = self.close()
 
-        self.assertEqual((code, out.strip()), (shares_broker.CLOSED, "No AltaStor Backup shares to close."))
+        self.assertEqual((code, out.strip()), (shares_broker.CLOSED, "No SYS-PROTECT Backup shares to close."))
         self.assertEqual(self.system.smb_conf.read_text(), SMB_CONF_TEXT)
         self.assertNotIn("smbcontrol", self.tools_run())
 

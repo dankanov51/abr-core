@@ -30,15 +30,19 @@ from python.srv.brokers.broker_core import (
     Operation,
 )
 
-DESCRIPTION = "Root broker that adds and removes the Samba shares of AltaStor Backup repositories, one request per run."
+DESCRIPTION = "Root broker that adds and removes the Samba shares of SYS-PROTECT Backup repositories, one request per run."
 SMB_CONF = Path("/etc/samba/smb.conf")
 SHARES_CONF = Path("/etc/altastor-backup/samba-shares.conf")
 LOCK_FILE = Path("/run/lock/altastor-backup-shares.lock")
 SHARES_CONF_MODE = 0o640
 FOLDER_MODE = 0o755
-ACCOUNT_COMMENT = "AltaStor Backup SMB share"
-ACL_LEFT_COMMENT = "AltaStor Backup SMB share, ACL entries left"
-OUR_ACCOUNT_COMMENTS = frozenset({ACCOUNT_COMMENT, ACL_LEFT_COMMENT, "AltaStor Backup Hyper-V share"})
+ACCOUNT_COMMENT = "SYS-PROTECT Backup SMB share"
+ACL_LEFT_COMMENT = "SYS-PROTECT Backup SMB share, ACL entries left"
+# The comments of accounts made before the product was renamed to SYS-PROTECT. They are still ours.
+ACL_LEFT_COMMENTS = frozenset({ACL_LEFT_COMMENT, "AltaStor Backup SMB share, ACL entries left"})
+OUR_ACCOUNT_COMMENTS = ACL_LEFT_COMMENTS | {
+    ACCOUNT_COMMENT, "AltaStor Backup SMB share", "AltaStor Backup Hyper-V share",
+}
 SHARE_PATTERN = re.compile(r"abr-[a-z0-9]{8}\$")
 USER_PATTERN = re.compile(r"abr-smb-[a-z0-9]{8}")
 PASSWORD_PATTERN = re.compile(r"[A-Za-z0-9]{32,128}")
@@ -382,7 +386,7 @@ def _remove_account(samba: Samba, user: str) -> bool:
 def _ensure_system_account(samba: Samba, user: str) -> bool:
     comment = _account_comment(samba, user)
     if comment is not None and comment not in OUR_ACCOUNT_COMMENTS:
-        raise BrokerError(REFUSED, f"a system account named {user} already exists and is not one AltaStor Backup made")
+        raise BrokerError(REFUSED, f"a system account named {user} already exists and is not one SYS-PROTECT Backup made")
     if comment is not None:
         return False
 
@@ -419,7 +423,7 @@ def add_share(samba: Samba, arguments: Mapping[str, Any]) -> dict[str, Any]:
         _preflight(samba)
         sections = _our_sections(samba)
         if share in sections:
-            raise BrokerError(REFUSED, f"{share} is already one of the shares of AltaStor Backup")
+            raise BrokerError(REFUSED, f"{share} is already one of the shares of SYS-PROTECT Backup")
         for name, values in sections.items():
             if values.get("path") == str(folder):
                 raise BrokerError(REFUSED, f"{folder} is already shared as {name}")
@@ -466,7 +470,7 @@ def protect_share(samba: Samba, arguments: Mapping[str, Any]) -> dict[str, Any]:
         sections = _our_sections(samba)
         section = sections.get(share)
         if section is None:
-            raise BrokerError(REFUSED, f"{share} is not one of the shares of AltaStor Backup")
+            raise BrokerError(REFUSED, f"{share} is not one of the shares of SYS-PROTECT Backup")
         if section.get("valid users") != user:
             owner = section.get("valid users")
             raise BrokerError(REFUSED, f"{share} belongs to the account {owner}, not to {user}; it is left as it is")
@@ -523,7 +527,7 @@ def remove_share(samba: Samba, arguments: Mapping[str, Any]) -> dict[str, Any]:
             raise BrokerError(REFUSED, f"the account {user} also belongs to the share {others[0]}; it is left as it is")
         comment = _account_comment(samba, user)
         if comment is not None and comment not in OUR_ACCOUNT_COMMENTS:
-            raise BrokerError(REFUSED, f"the system account {user} is not one AltaStor Backup made; it is left as it is")
+            raise BrokerError(REFUSED, f"the system account {user} is not one SYS-PROTECT Backup made; it is left as it is")
 
         reloaded = False
         if section is not None:
@@ -689,7 +693,7 @@ def _keep_without_samba(samba: Samba, user: str, left: str) -> str:
         problem = _remove_samba_account(samba, user)
         if problem:
             left = f"{left}; its Samba account could not be removed either ({problem})"
-    if _account_comment(samba, user) != ACL_LEFT_COMMENT:
+    if _account_comment(samba, user) not in ACL_LEFT_COMMENTS:
         _command(samba, ["usermod", "--comment", ACL_LEFT_COMMENT, user], check=False)
     return left
 
@@ -702,7 +706,7 @@ def _remove_our_accounts(samba: Samba, folders: Mapping[str, list[str]]) -> dict
             outcome["kept"].append(user)
             continue
         try:
-            if comment == ACL_LEFT_COMMENT and not folders.get(user):
+            if comment in ACL_LEFT_COMMENTS and not folders.get(user):
                 outcome["problems"].append(
                     f"{user} is kept as a system account: an earlier removal left its ACL entries on the folder of its "
                     f"share, which is no longer listed; {_by_hand(user, '<the folder>')}"
@@ -760,13 +764,13 @@ def close_from_command_line(samba: Samba) -> int:
 
     accounts = result["accounts"]
     if result["closed"]:
-        print(f"Closed the AltaStor Backup shares ({', '.join(result['shares']) or 'none listed'}).")
+        print(f"Closed the SYS-PROTECT Backup shares ({', '.join(result['shares']) or 'none listed'}).")
     else:
-        print("No AltaStor Backup shares to close.")
+        print("No SYS-PROTECT Backup shares to close.")
     if accounts["removed"]:
-        print(f"Removed the accounts of AltaStor Backup: {', '.join(accounts['removed'])}.")
+        print(f"Removed the accounts of SYS-PROTECT Backup: {', '.join(accounts['removed'])}.")
     if accounts["kept"]:
-        print(f"Kept {', '.join(accounts['kept'])}: not made by AltaStor Backup.")
+        print(f"Kept {', '.join(accounts['kept'])}: not made by SYS-PROTECT Backup.")
     for problem in accounts["problems"]:
         print(f"shares_broker: {problem}", file=sys.stderr)
     if result["reload_error"]:
@@ -791,7 +795,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--close-shares",
         action="store_true",
-        help="as root from the command line, without the socket: close every share of AltaStor Backup and remove the abr-smb-* accounts it made",
+        help="as root from the command line, without the socket: close every share of SYS-PROTECT Backup and remove the abr-smb-* accounts it made",
     )
     options = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
     os.umask(0o077)

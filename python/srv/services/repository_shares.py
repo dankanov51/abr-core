@@ -815,7 +815,7 @@ def _smbclient_failure(record: dict[str, Any], folder: Path, failure: str) -> Ap
     if "tree connect failed" in failure or "NT_STATUS_LOGON_FAILURE" in failure:
         return _check_failed(
             f"Samba refuses the share's account {metadata.get('username')} for {network_path(record)}: the account is no longer "
-            f"in Samba's passdb (pdbedit -L lists them) or its password was changed outside AltaStor ({failure})"
+            f"in Samba's passdb (pdbedit -L lists them) or its password was changed outside SYS-PROTECT ({failure})"
         )
     return _check_failed(failure)
 
@@ -845,7 +845,7 @@ def check_share(record: dict[str, Any]) -> dict[str, Any]:
         auth, sent, received = Path(work, "auth"), Path(work, "sent"), Path(work, "received")
         auth.write_text(f"username={metadata.get('username')}\npassword={password}\n")
         auth.chmod(0o600)
-        sent.write_text(f"AltaStor Backup share check {utc_now()}\n")
+        sent.write_text(f"SYS-PROTECT Backup share check {utc_now()}\n")
 
         try:
             _smbclient(target, auth, f'put "{sent}" "{name}"')

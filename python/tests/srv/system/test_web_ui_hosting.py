@@ -26,7 +26,7 @@ class WebUiHostingTests(unittest.TestCase):
     def test_configure_web_ui_serves_spa_routes_without_swallowing_api_requests(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             web_root = pathlib.Path(tmpdir)
-            index_html = "<html><body>AltaStor UI</body></html>"
+            index_html = "<html><body>SYS-PROTECT UI</body></html>"
             (web_root / "index.html").write_text(index_html, encoding="utf8")
             assets_dir = web_root / "assets"
             assets_dir.mkdir()
@@ -48,7 +48,7 @@ class WebUiHostingTests(unittest.TestCase):
             with TestClient(app) as client:
                 response = client.get("/")
                 self.assertEqual(response.status_code, 200)
-                self.assertIn("AltaStor UI", response.text)
+                self.assertIn("SYS-PROTECT UI", response.text)
 
                 root_head = client.head("/")
                 self.assertEqual(root_head.status_code, 200)

@@ -286,7 +286,7 @@ def create_inventory_record(payload: dict[str, Any]) -> dict[str, Any]:
         except ValueError as exc:
             raise api_error(422, "invalid_inventory", str(exc)) from exc
         common._ensure(bool(password), 422, "invalid_inventory", "Proxmox VE inventory requires root's password")
-        common._ensure(not token, 422, "invalid_inventory", "Proxmox VE inventory takes no token: AltaStor creates its own")
+        common._ensure(not token, 422, "invalid_inventory", "Proxmox VE inventory takes no token: SYS-PROTECT creates its own")
     else:
         common._ensure(bool(token or (username and password)), 422, "invalid_inventory", "Inventory requires either token or username/password")
     created_at = utc_now()

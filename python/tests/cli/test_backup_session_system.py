@@ -654,7 +654,7 @@ class SystemCommandTests(unittest.TestCase):
     @staticmethod
     def _command() -> SystemCommands:
         return SystemCommands(
-            product_name="AltaStor Backup & Replication",
+            product_name="SYS-PROTECT Backup & Replication",
             cli_version="0.1.0",
             default_base_url="http://127.0.0.1:8000",
         )
@@ -662,7 +662,7 @@ class SystemCommandTests(unittest.TestCase):
     @patch("python.cli.api.client.requests.Session.request")
     def test_version_fetches_and_prints_product_info(self, request_mock: object) -> None:
         request_mock.return_value = _FakeResponse(
-            {"product": "AltaStor Backup & Replication", "version": "4.1.0", "cli_binary": "abr"}
+            {"product": "SYS-PROTECT Backup & Replication", "version": "4.1.0", "cli_binary": "abr"}
         )
         args = SimpleNamespace(base_url="http://example.test", output="json", log_level="info")
 

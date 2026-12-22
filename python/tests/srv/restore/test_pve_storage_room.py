@@ -368,7 +368,7 @@ class PveTargetNameTests(PvePreflightCase):
 
 class PveBridgeUseTests(PvePreflightCase):
     SDN_MESSAGE = (
-        "Bridge internal is not in inventory pve-lab because AltaStor may not use it: its Proxmox VE user abr@pve "
+        "Bridge internal is not in inventory pve-lab because SYS-PROTECT may not use it: its Proxmox VE user abr@pve "
         "has no SDN.Use on /sdn/zones/localnetwork/internal, so Proxmox VE does not list the bridge to it. Give "
         "abr@pve SDN.Use on /sdn/zones/localnetwork/internal in Proxmox VE and rescan the inventory, or map the "
         "adapter to another bridge"
@@ -445,7 +445,7 @@ class PveBridgeUseTests(PvePreflightCase):
             error = self.refused(nic_network_map={"net0": "internal"})
 
         self.assertEqual(error.message, "Target network not found in inventory pve-lab: internal")
-        self.assertIn("AltaStor's permissions on bridge internal of Proxmox VE inventory pve-lab could not be read", logs.output[0])
+        self.assertIn("SYS-PROTECT's permissions on bridge internal of Proxmox VE inventory pve-lab could not be read", logs.output[0])
 
     def test_a_bridge_the_scan_saw_is_not_asked_about(self) -> None:
         result = self.restore(network_map={"cloudlan": "cloudlan"})

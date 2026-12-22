@@ -29,12 +29,12 @@ from python.srv.services.engine import (
 
 CATALOGS = (BACKUPS, HYPERVISORS, JOBS, REPOSITORIES, RESOURCES_BY_HV, TASKS)
 TOKEN_REFUSED = (
-    "GET /cluster/resources: Authentication failed!. The PVE API refused AltaStor's API token: it was removed, "
+    "GET /cluster/resources: Authentication failed!. The PVE API refused SYS-PROTECT's API token: it was removed, "
     "expired or replaced. Set the cluster up again with abr inventory edit --password and root's password"
 )
 KEY_REFUSED = (
     "SSH to the cluster's nodes fails, so no backup or restore can run on them: node1: root@192.0.2.11:22 refused "
-    "AltaStor's SSH key: Authentication failed. Set the cluster up again with abr inventory edit --password and "
+    "SYS-PROTECT's SSH key: Authentication failed. Set the cluster up again with abr inventory edit --password and "
     "root's password"
 )
 

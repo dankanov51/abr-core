@@ -483,7 +483,7 @@ def take_guard(node: Any, plan: dict[str, Any]) -> None:
     node._wait_for_task(
         vm.CreateSnapshot_Task(
             name=plan["guard_snapshot"],
-            description="AltaStor in-place restore: reverted if the restore does not complete, removed when it does",
+            description="SYS-PROTECT in-place restore: reverted if the restore does not complete, removed when it does",
             memory=False,
             quiesce=False,
         )

@@ -1,6 +1,6 @@
-# AltaStor Backup & Replication - Core
+# SYS-PROTECT Backup & Replication - Core
 
-The Python core of AltaStor Backup & Replication: the BackupServer API and the
+The Python core of SYS-PROTECT Backup & Replication: the BackupServer API and the
 `abr` command-line client.
 
 ## Directory structure
@@ -100,7 +100,7 @@ VDDK, or a vCenter or Hyper-V endpoint.
   runbook for preparing the environment, starting the services, and running a
   generic ESXi backup/restore scenario.
 - [CLI reference](doc/CLI.md) - the supported `abr` command tree.
-- [AltaStor CLI reference](doc/AltaStorCLI.md) - full command structure and
+- [SYS-PROTECT CLI reference](doc/AltaStorCLI.md) - full command structure and
   descriptions.
 - [ESXi backup and restore sample](doc/BackupRestoreEsxiSample.md) - concrete
   end-to-end lab flow.
@@ -141,4 +141,4 @@ authority on the command tree the CLI actually implements today.
 
 Apache License 2.0 — see [LICENSE](LICENSE).
 
-Copyright © 2026 Norvitex OÜ (AltaStor.com)
+Copyright © 2026 Norvitex OÜ (AltaStor.com). SYS-PROTECT is a modified version of AltaStor; see [NOTICE](NOTICE).

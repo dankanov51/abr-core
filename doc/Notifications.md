@@ -71,7 +71,7 @@ nothing.
 
 | Event ID | Default | Sent when |
 |---|---|---|
-| `job.failed` | on | A backup job's run finished and the backup of at least one VM failed. A run is finished once a failed VM's automatic retries are done: a job tries a failed VM again 3 times, 10 minutes apart, unless its retry setting says otherwise (`abr job edit --retry-count`, `--retry-interval`), so the message comes about half an hour after the first failure. It says how many attempts each VM had. A job with retries off (count 0) sends it when the run ends. A VM refused before its backup started on something another attempt cannot fix is not retried: the hypervisor refused AltaStor's sign-in, its stored password can no longer be read, or the repository folder refuses the service's writes. A run where every failed VM was refused that way sends the message when it ends, within a minute, and names those VMs "not retried". |
+| `job.failed` | on | A backup job's run finished and the backup of at least one VM failed. A run is finished once a failed VM's automatic retries are done: a job tries a failed VM again 3 times, 10 minutes apart, unless its retry setting says otherwise (`abr job edit --retry-count`, `--retry-interval`), so the message comes about half an hour after the first failure. It says how many attempts each VM had. A job with retries off (count 0) sends it when the run ends. A VM refused before its backup started on something another attempt cannot fix is not retried: the hypervisor refused SYS-PROTECT's sign-in, its stored password can no longer be read, or the repository folder refuses the service's writes. A run where every failed VM was refused that way sends the message when it ends, within a minute, and names those VMs "not retried". |
 | `job.warning` | on | A run finished, every VM was backed up, and at least one backup reported a warning. |
 | `job.succeeded` | off | A run finished and every VM was backed up without a warning. |
 | `backup.verify_failed` | on | A backup verification - abr backup verify, a job's verify schedule or abr repo verify - found damaged data, which marks those restore points and the ones that build on them corrupt, or could not check every restore point. |
@@ -89,7 +89,7 @@ nothing.
 `GET /api/v1/notifications/events` and `abr notification events list` list
 them. An event a channel's settings do not mention takes its default.
 
-E-mail messages are plain text. The subject starts `[AltaStor]`, then `FAILED:` or
+E-mail messages are plain text. The subject starts `[SYS-PROTECT]`, then `FAILED:` or
 `WARNING:` for those severities. Times are given in UTC and, when the appliance
 runs on another zone, also in the appliance's zone, labelled. Each message ends
 with the host name and version, and how to change which events send e-mail.
@@ -267,7 +267,7 @@ than Telegram's 4,096 characters are split.
 In Slack, open the app at api.slack.com/apps (or create one), turn on
 **Incoming Webhooks** and add a webhook to the channel. Its URL,
 `https://hooks.slack.com/services/T.../B.../...`, is the one setting; another
-form is refused. Messages are posted as "AltaStor" (a webhook made by a Slack
+form is refused. Messages are posted as "SYS-PROTECT" (a webhook made by a Slack
 app posts under the app's name whatever the message says), without Apprise's
 icon and footer.
 
@@ -304,7 +304,7 @@ test) every setting a message needs must be there, and Apprise must read them
 `events.<id>`). Each channel has its own event choice, apart from e-mail's;
 an event it does not mention takes its default.
 
-The message's title is the e-mail's subject (`[AltaStor] FAILED: ...`), its
+The message's title is the e-mail's subject (`[SYS-PROTECT] FAILED: ...`), its
 text the e-mail's body and a line naming the product, version and host.
 
 ### Delivery, retries and failures
@@ -361,7 +361,7 @@ The e-mail settings:
     "host": "smtp.office365.com", "port": 587, "security": "starttls", "verify_tls": true,
     "auth": "password", "username": "backup@contoso.com", "password": "…", "timeout_seconds": 30
   },
-  "sender": {"address": "backup@contoso.com", "name": "AltaStor Backup"},
+  "sender": {"address": "backup@contoso.com", "name": "SYS-PROTECT Backup"},
   "recipients": ["ops@contoso.com"],
   "events": {"job.succeeded": true, "repository.low_space": false},
   "repository_space_threshold_percent": 90

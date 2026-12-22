@@ -57,7 +57,7 @@ class SenderNameTests(_EmailCase):
         self.assertEqual(dto["sender"]["name"], "Backups")
 
     def test_ordinary_names_are_kept(self) -> None:
-        for name in ("AltaStor Backup & Replication", "Резервні копії", "Ops, \"night\" <team>", "n" * 100):
+        for name in ("SYS-PROTECT Backup & Replication", "Резервні копії", "Ops, \"night\" <team>", "n" * 100):
             with self.subTest(name=name):
                 dto, _changed = email_channel.update_settings({"sender": {"name": name}}, updated_by="admin")
                 self.assertEqual(dto["sender"]["name"], name)

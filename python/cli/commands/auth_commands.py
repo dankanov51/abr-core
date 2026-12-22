@@ -64,7 +64,7 @@ class AuthCommands:
     def register(self, registry) -> None:
         group = registry.add_parser(
             "auth",
-            help="Authenticate against the AltaStor API",
+            help="Authenticate against the SYS-PROTECT API",
             description="Authentication commands",
             formatter_class=CompactHelpFormatter,
         )

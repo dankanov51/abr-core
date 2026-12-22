@@ -237,7 +237,7 @@ class UnicodeTextFieldValidationTests(unittest.TestCase):
         self.assertNotIn("bad", str(ctx.exception.details))
 
     def test_non_latin_inventory_address_is_still_rejected(self) -> None:
-        """Unlike credentials, the address is AltaStor's own connection
+        """Unlike credentials, the address is SYS-PROTECT's own connection
         target, not a customer account -- it keeps the stricter Latin-only
         rule."""
         with self.assertRaises(ApiError) as ctx:
