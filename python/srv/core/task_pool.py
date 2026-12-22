@@ -257,6 +257,8 @@ class TaskProcessPool:
             return
         # Backups that run on their hosts leave a worker free for restores and other tasks.
         host_side_cap = max(1, self._worker_count - 1)
+        with self._futures_lock:
+            running_file_backups = sum(1 for _tid, ttype, _vm in self._futures.values() if ttype == "file-backup")
         # Pull a window wide enough to skip over backups that are at the cap (or
         # whose VM is busy) and still reach any queued restores/light tasks behind
         # them.
@@ -273,6 +275,11 @@ class TaskProcessPool:
             task_type = str(queued_task.get("task_type", ""))
             vm_key = vm_key_for_task(queued_task) if task_type == "backup" else None
             host_key = host_key_for_task(queued_task) if task_type == "backup" else None
+            if task_type == "file-backup":
+                # It waits for its machine's agent, for a machine that is off for a quarter of an hour: a job with many
+                # leaves a worker free for restores and other tasks.
+                if running_file_backups >= host_side_cap:
+                    continue
             if task_type == "backup":
                 if backup_copy.waits_for_window(queued_task):
                     logger.debug("Backup copy task '%s' held: its copy window is closed.", task_id)
@@ -308,6 +315,8 @@ class TaskProcessPool:
                 claimed = _refresh_backup_decision(claimed)
             self._submit_claimed_task(claimed)
             available_slots -= 1
+            if task_type == "file-backup":
+                running_file_backups += 1
             if task_type == "backup":
                 if host_key is not None:
                     busy_hosts[host_key] = busy_hosts.get(host_key, 0) + 1

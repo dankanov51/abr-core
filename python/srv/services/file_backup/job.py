@@ -3,11 +3,14 @@
 
 """Making, running and storing a file-backup job.
 
-A run opens an order for the job's agent and waits while the agent works: the session's progress shows what has come
+A job backs up any number of machines; a run has a session for each, and each keeps backups of its own. A backup job
+may have machines beside its VMs, which run the same way under its schedule.
+
+A session opens an order for its machine's agent and waits while the agent works: the session's progress shows what has come
 in, and a stop of the session cancels the order, which the agent learns from the answer to its next part.
 The run fails when the agent does not take the order in time, when it stops sending, or when it reports a failure.
-A finished archive goes into the repository's folder .abr-files as <job ID>_<time>, and the newest keep of the job
-stay there, with the backups they build on (chain.py).
+A finished archive goes into the repository's folder .abr-files as <set ID>_<time>, the set ID being the job's for
+its first machine and one of its own for each other (job_settings.py), and the newest keep of the machine stay there, with the backups they build on (chain.py).
 
 An incremental or differential job hands its agent the index of the backup it builds on; the agent sends what changed
 since. Whenever that is not possible, since there is no backup yet, its index or a backup of its chain is gone, or the
@@ -62,13 +65,9 @@ SAVE_SECONDS_PER_GIB = 60
 FULL_AGE_TOLERANCE = timedelta(hours=6)
 
 
-def resolve_agent(payload: dict[str, Any]) -> dict[str, Any]:
+def resolve_agent(*, agent_id: str = "", name: str = "") -> dict[str, Any]:
     from python.srv.core.mongo_db_wrapper import AGENTS
 
-    agent_id = str(payload.get("agent_id") or "").strip()
-    name = str(payload.get("agent") or "").strip()
-    if not agent_id and not name:
-        raise api_error(422, "invalid_job", "A file-backup job needs the Windows machine it backs up (agent_id)")
     if agent_id:
         record = AGENTS.get(agent_id)
     else:
@@ -79,6 +78,29 @@ def resolve_agent(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(record, dict):
         raise api_error(404, "agent_not_found", f"Agent {agent_id or name} not found.", id=agent_id or None)
     return record
+
+
+def resolve_agents(job: dict[str, Any], payload: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """The machines a request names, with agent_ids or, for one alone, agent_id or agent; None when it names none.
+
+    A machine the job has already may stay when its agent is gone from the inventory, so that the rest can be changed.
+    """
+    raw = payload.get("agent_ids")
+    if raw is None:
+        agent_id = str(payload.get("agent_id") or "").strip()
+        name = str(payload.get("agent") or "").strip()
+        return [resolve_agent(agent_id=agent_id, name=name)] if agent_id or name else None
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    if not isinstance(raw, list):
+        raise api_error(422, "invalid_job", "agent_ids is a list of agent IDs")
+    ids = list(dict.fromkeys(text for value in raw if (text := str(value or "").strip())))
+    if len(ids) > job_settings.MAX_AGENTS:
+        raise api_error(422, "invalid_job", f"A job backs up at most {job_settings.MAX_AGENTS} Windows machines")
+    known = {entry["id"]: {"id": entry["id"], "hostname": entry["name"]} for entry in job_settings.members_of(job)}
+    from python.srv.core.mongo_db_wrapper import AGENTS
+
+    return [known[value] if value in known and value not in AGENTS else resolve_agent(agent_id=value) for value in ids]
 
 
 def resolve_repository(payload: dict[str, Any], *, required: bool) -> dict[str, Any] | None:
@@ -103,17 +125,68 @@ def resolve_repository(payload: dict[str, Any], *, required: bool) -> dict[str, 
 
 
 def apply_file_backup_settings(job: dict[str, Any], payload: dict[str, Any], *, creating: bool) -> bool:
-    agent = resolve_agent(payload) if creating else None
+    agents = resolve_agents(job, payload)
     repository = resolve_repository(payload, required=creating)
-    return job_settings.apply_settings(job, payload, agent=agent, repository=repository, creating=creating)
+    return job_settings.apply_settings(job, payload, agents=agents, repository=repository, creating=creating)
 
 
-def create_file_backup_session(job: dict[str, Any], *, trigger: str, run_id: str) -> dict[str, Any]:
+def apply_group_settings(job: dict[str, Any], payload: dict[str, Any], *, backup_mode: str) -> bool:
+    """Take the file_backup of a request into a backup job: the Windows machines it backs up beside its VMs, and what
+    of them. The repository and the backup mode are the job's. Answers whether anything changed."""
+    from python.srv.core.mongo_db_wrapper import REPOSITORIES
+    from python.srv.core.storage_tool import is_abr_repository
+
+    requested = payload.get("file_backup")
+    if requested is not None and not isinstance(requested, dict):
+        raise api_error(422, "invalid_job", "file_backup must be an object")
+    requested = {key: value for key, value in (requested or {}).items() if value is not None}
+    foreign = sorted(set(requested) - job_settings.GROUP_FIELDS)
+    if foreign:
+        raise api_error(422, "invalid_job", f"{', '.join(foreign)} do not apply to the file_backup of a backup job")
+    changed = False
+    if requested:
+        agents = resolve_agents(job, requested)
+        if not settings_of(job) and not agents and not requested.get("paths"):
+            return False  # a job without machines, as it was
+        changed = job_settings.apply_settings(job, requested, agents=agents, repository=None, creating=False)
+        if "keep" not in settings_of(job):
+            job["file_backup"]["keep"] = job_settings.DEFAULT_KEEP
+    if not settings_of(job):
+        return changed
+    job["file_backup"]["backup_mode"] = backup_mode
+    if job_settings.members_of(job):
+        if not settings_of(job).get("paths"):
+            job_settings.normalize_paths([])  # raises: the machines need folders
+        repository = REPOSITORIES.get(str(job.get("repo_id") or ""))
+        if isinstance(repository, dict) and not is_abr_repository(repository):
+            raise api_error(
+                422,
+                "invalid_job",
+                f"Repository {repository.get('name')} cannot hold the files of Windows machines: choose a local, SMB "
+                "or S3 repository",
+            )
+    return changed
+
+
+def create_file_backup_sessions(
+    job: dict[str, Any], *, trigger: str, run_id: str, force_full: bool = False
+) -> list[dict[str, Any]]:
+    """One session for each machine of the job; none for a job that has no machine yet."""
+    return [
+        _create_session(job, member, trigger=trigger, run_id=run_id, force_full=force_full)
+        for member in job_settings.members_of(job)
+    ]
+
+
+def _create_session(
+    job: dict[str, Any], member: dict[str, Any], *, trigger: str, run_id: str, force_full: bool
+) -> dict[str, Any]:
     from python.srv.core.mongo_db_wrapper import persist_task
     from python.srv.core.utils import utc_now
     from python.srv.services.engine import session_records
 
     settings = settings_of(job)
+    name = member["name"] or member["id"]
     now = utc_now()
     task = {
         "id": str(uuid4()),
@@ -121,13 +194,18 @@ def create_file_backup_session(job: dict[str, Any], *, trigger: str, run_id: str
         "task_type": TASK_TYPE,
         "hypervisor_id": "",
         "resource_type": "files",
-        "resource_external_id": str(settings.get("agent_id") or ""),
-        "resource_name": str(settings.get("agent_name") or ""),
-        "vm_name": str(settings.get("agent_name") or ""),
+        "resource_external_id": member["id"],
+        "resource_name": name,
+        "vm_name": name,
         "status": "queued",
         "trigger": trigger,
         "run_id": run_id,
-        "parameters": {"agent_id": str(settings.get("agent_id") or ""), "repository_id": settings.get("repository_id")},
+        "parameters": {
+            "agent_id": member["id"],
+            "vm_name": name,
+            "repository_id": settings.get("repository_id"),
+            **({"force_full": True} if force_full else {}),
+        },
         "result": {"progress": 0, "worker_mode": WORKER_MODE},
         "created_at": now,
         "updated_at": now,
@@ -137,8 +215,7 @@ def create_file_backup_session(job: dict[str, Any], *, trigger: str, run_id: str
         task,
         level="info",
         message=(
-            f"File-backup job {job.get('name')}: {', '.join(settings.get('paths') or [])} of "
-            f"{settings.get('agent_name') or 'the machine'} go into repository "
+            f"File backup of job {job.get('name')}: {', '.join(settings.get('paths') or [])} of {name} go into repository "
             f"{settings.get('repository_name') or settings.get('repository_id')}, trigger {trigger}"
         ),
         component="session",
@@ -177,6 +254,7 @@ def _size_text(size: int) -> str:
 
 
 def _run_context(task: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """The settings of the task's job, the machine as the job has it, its agent and the repository."""
     from python.srv.core.mongo_db_wrapper import AGENTS, JOBS, REPOSITORIES
     from python.srv.services.engine import job_records
 
@@ -185,16 +263,20 @@ def _run_context(task: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], 
         raise RuntimeError("The file-backup job of this session is no longer in the catalog")
     normalized = job_records.normalize_job_record(job)
     settings = settings_of(normalized)
-    agent = AGENTS.get(str(settings.get("agent_id") or ""))
+    agent_id = str((task.get("parameters") or {}).get("agent_id") or task.get("resource_external_id") or "")
+    member = next((entry for entry in job_settings.members_of(normalized) if entry["id"] == agent_id), None)
+    if member is None:
+        raise RuntimeError(f"The Windows machine {task.get('vm_name') or agent_id} was taken out of the job")
+    agent = AGENTS.get(agent_id)
     if not isinstance(agent, dict):
         raise RuntimeError(
-            f"The Windows machine {settings.get('agent_name') or settings.get('agent_id')} is no longer in the "
-            "inventory: install the agent on it again and make the job anew"
+            f"The Windows machine {member['name'] or agent_id} is no longer in the inventory: install the agent on it "
+            "again and add it to the job, or take it out of the job"
         )
     repository = REPOSITORIES.get(str(settings.get("repository_id") or ""))
     if not isinstance(repository, dict):
         raise RuntimeError(f"Repository {settings.get('repository_name') or settings.get('repository_id')} is no longer in the catalog")
-    return normalized, settings, agent, repository
+    return settings, member, agent, repository
 
 
 def _wait_for_agent(
@@ -262,8 +344,8 @@ def _in_folder(repository: dict[str, Any]) -> bool:
     return not is_s3_repository(repository)
 
 
-def stored_names(repository: dict[str, Any], job_id: str) -> list[str]:
-    """The backups of a job in a repository, newest first. Raises StorageToolError (S3) or OSError (a folder) when it
+def stored_names(repository: dict[str, Any], set_id: str) -> list[str]:
+    """The backups of one machine of a job (its set ID, job_settings.members_of) in a repository, newest first. Raises StorageToolError (S3) or OSError (a folder) when it
     cannot be listed."""
     where = file_backup_folder(repository)
     if _in_folder(repository):
@@ -275,7 +357,7 @@ def stored_names(repository: dict[str, Any], job_id: str) -> list[str]:
     found = []
     for name in entries:
         match = OBJECT_NAME.match(name)
-        if match and match.group("job") == job_id:
+        if match and match.group("job") == set_id:
             found.append((match.group("time"), name))
     return [name for _, name in sorted(found, reverse=True)]
 
@@ -353,7 +435,13 @@ def choose_base(names: list[str], mode: str, full_every_days: int, now: datetime
 
 
 def _base_of_run(
-    repository: dict[str, Any], job_id: str, settings: dict[str, Any], folder: Path, progress_callback: ProgressCallback
+    repository: dict[str, Any],
+    set_id: str,
+    settings: dict[str, Any],
+    folder: Path,
+    progress_callback: ProgressCallback,
+    *,
+    force_full: bool = False,
 ) -> tuple[str | None, tuple[Path, int, str] | None]:
     """The backup this run builds on, and its index as a file in folder with its size and SHA-256; neither for a full
     backup."""
@@ -362,11 +450,14 @@ def _base_of_run(
     mode = job_settings.backup_mode_of(settings)
     if mode == chain.FULL:
         return None, None
+    if force_full:
+        _report(progress_callback, 1, "This is a full backup: the run was started as one", stage="prepare")
+        return None, None
     index = None
     try:
         ensure_share_mounted(repository)
         base, reason = choose_base(
-            stored_names(repository, job_id), mode, job_settings.full_every_days_of(settings), datetime.now(timezone.utc)
+            stored_names(repository, set_id), mode, job_settings.full_every_days_of(settings), datetime.now(timezone.utc)
         )
         if base is not None:
             unpacked = folder / "base.index"
@@ -396,14 +487,14 @@ def _index_name(repository: dict[str, Any], name: str) -> str:
 
 
 def _store(
-    repository: dict[str, Any], job_id: str, order: orders.Order, keep: int, warnings: list[str], *, base: str | None = None
+    repository: dict[str, Any], set_id: str, order: orders.Order, keep: int, warnings: list[str], *, base: str | None = None
 ) -> dict[str, Any]:
     """Store the order's archive, with its index when the job is not in full mode, and remove what is beyond keep.
     base is the backup it builds on, None for a full one."""
     from python.srv.services.share_mount import ensure_share_mounted
 
     kind = order.mode if base is not None else chain.FULL
-    name = chain.compose(job_id, _object_time(), kind, base)
+    name = chain.compose(set_id, _object_time(), kind, base)
     where = file_backup_folder(repository)
     size = order.archive.stat().st_size
     # An unmounted share would take the folder onto the server's own disk under the mount point
@@ -413,7 +504,7 @@ def _store(
         _store_index(repository, where, name, order, base is not None, warnings)
     removed: list[str] = []
     try:
-        names = stored_names(repository, job_id)
+        names = stored_names(repository, set_id)
     except (StorageToolError, OSError) as exc:
         warnings.append(f"The older backups of this job cannot be listed, so none is removed: {exc}")
         names = []
@@ -443,18 +534,22 @@ def _store(
 def run_file_backup(
     task: dict[str, Any], progress_callback: ProgressCallback = None, *, clock: Callable[[], float] = time.monotonic
 ) -> dict[str, Any]:
-    """Have the job's agent back up its folders, and store the archive it sends in the job's repository."""
+    """Have one machine's agent back up the job's folders, and store the archive it sends in the job's repository."""
     from python.srv.core.utils import utc_now
 
     started = time.time()
-    job, settings, agent, repository = _run_context(task)
+    settings, member, agent, repository = _run_context(task)
+    job_id = str(task.get("job_id") or "")
+    force_full = bool((task.get("parameters") or {}).get("force_full"))
     name = agent.get("hostname") or agent.get("id")
     mode = job_settings.backup_mode_of(settings)
     with tempfile.TemporaryDirectory(prefix="abr-file-base-") as folder:
-        base, index = _base_of_run(repository, str(job["id"]), settings, Path(folder), progress_callback)
+        base, index = _base_of_run(
+            repository, member["set_id"], settings, Path(folder), progress_callback, force_full=force_full
+        )
         order = orders.open_order(
             agent_id=str(agent["id"]),
-            job_id=str(job["id"]),
+            job_id=job_id,
             task_id=str(task.get("id") or ""),
             paths=list(settings.get("paths") or []),
             excludes=list(settings.get("excludes") or []),
@@ -494,7 +589,7 @@ def run_file_backup(
             f"Storing {_size_text(order.received_bytes)} in repository {repository.get('name')}",
             stage="store",
         )
-        stored = _store(repository, str(job["id"]), order, int(settings.get("keep") or job_settings.DEFAULT_KEEP), warnings, base=base)
+        stored = _store(repository, member["set_id"], order, int(settings.get("keep") or job_settings.DEFAULT_KEEP), warnings, base=base)
     finally:
         orders.close_order(order)
     changed = "" if base is None else "changed "
@@ -528,12 +623,12 @@ def run_file_backup(
         "duration_seconds": round(time.time() - started, 3),
         "finished_at": utc_now(),
     }
-    _remember_result(str(job["id"]), result)
+    _remember_result(job_id, str(agent["id"]), result)
     _report(progress_callback, 100, summary)
     return result
 
 
-def _remember_result(job_id: str, result: dict[str, Any]) -> None:
+def _remember_result(job_id: str, agent_id: str, result: dict[str, Any]) -> None:
     from python.srv.core.mongo_db_wrapper import CATALOG_LOCK, JOBS, persist_job
 
     with CATALOG_LOCK:
@@ -542,7 +637,7 @@ def _remember_result(job_id: str, result: dict[str, Any]) -> None:
             return
         updated = dict(stored)
         settings = dict(settings_of(updated))
-        settings["last_result"] = {
+        last_result = {
             "at": result["finished_at"],
             "name": result["backup"]["name"],
             "type": result["backup"]["type"],
@@ -551,5 +646,11 @@ def _remember_result(job_id: str, result: dict[str, Any]) -> None:
             "bytes": result["bytes"],
             "skipped_count": result["skipped_count"],
         }
+        settings["agents"] = [
+            {**entry, "last_result": last_result} if entry["id"] == agent_id else entry
+            for entry in job_settings.members_of(updated)
+        ]
+        for key in ("agent_id", "agent_name", "last_result"):
+            settings.pop(key, None)
         updated["file_backup"] = settings
         persist_job(updated)

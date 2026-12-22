@@ -101,7 +101,7 @@ def job_to_dto(job: dict[str, Any]) -> dict[str, Any]:
         "replication": replication_settings.replication_view(normalized) if normalized["job_type"] == replication_settings.REPLICATION_JOB_TYPE else None,
         "config_backup": config_backups.config_backup_view(normalized) if normalized["job_type"] == config_backups.JOB_TYPE else None,
         "inventory_backup": inventory_backup_settings.inventory_backup_view(normalized) if normalized["job_type"] == inventory_backup_settings.JOB_TYPE else None,
-        "file_backup": file_backup_settings.file_backup_view(normalized) if normalized["job_type"] == file_backup_settings.JOB_TYPE else None,
+        "file_backup": file_backup_settings.file_backup_view(normalized) if file_backup_settings.backs_up_files(normalized) else None,
         "backup_mode": job_backup_mode(normalized) if normalized["job_type"] == "backup" else None,
         "schedule": schedules._schedule_dto(normalized.get("schedule")),
         "schedule_summary": normalized.get("schedule_summary"),

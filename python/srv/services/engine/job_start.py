@@ -514,6 +514,14 @@ def start_job_record(
             f"File-backup job {job.get('name')} is already running (session {active[0]['id'] if active else ''})",
             session_id=active[0]["id"] if active else None,
         )
+    if job["job_type"] in ("backup", file_backup_settings.JOB_TYPE):
+        common._ensure(
+            bool(job.get("vm_ids") or (file_backup_settings.members_of(job) and not force_synthetic)),
+            409,
+            "job_without_machines",
+            f"Job {job.get('name')} has no machine to back up"
+            + (" with a synthetic full: it has no VM" if force_synthetic else " yet: edit it and add one"),
+        )
     if force_synthetic and job["job_type"] not in ("backup-copy", replication_settings.REPLICATION_JOB_TYPE):
         _ensure_chain_can_be_merged(job)
     if job["job_type"] == "backup-copy":
@@ -549,7 +557,7 @@ def start_job_record(
     elif job["job_type"] == file_backup_settings.JOB_TYPE:
         from python.srv.services.file_backup import job as file_backup_job
 
-        sessions.append(file_backup_job.create_file_backup_session(job, trigger="manual", run_id=run_id))
+        sessions.extend(file_backup_job.create_file_backup_sessions(job, trigger="manual", run_id=run_id))
     elif job["job_type"] == "backup-copy":
         sessions.extend(
             create_copy_sessions(
@@ -580,6 +588,13 @@ def start_job_record(
                 )
                 sessions.append(session)
                 requires_task_id = session["id"]
+        # A synthetic full merges the backups of VMs; files have none
+        if file_backup_settings.backs_up_files(job) and not force_synthetic:
+            from python.srv.services.file_backup import job as file_backup_job
+
+            sessions.extend(
+                file_backup_job.create_file_backup_sessions(job, trigger="manual", run_id=run_id, force_full=force_full)
+            )
     schedule = job.get("schedule")
     # A manual "Run now"/"Run full backup" must push next_incremental_run_at forward the
     # same way the scheduler does after its own dispatch (_dispatch_due_jobs

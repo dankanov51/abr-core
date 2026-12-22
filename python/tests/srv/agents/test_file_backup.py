@@ -63,7 +63,7 @@ class AgentFileCase(RbacApiCase):
     def report(self) -> list[dict[str, Any]]:
         response = self.client.post(
             "/agent/v1/heartbeat",
-            json={"agent_id": self.agent["agent_id"], "agent_key": self.agent["agent_key"], "hostname": "FS01"},
+            json={"agent_id": self.agent["agent_id"], "agent_key": self.agent["agent_key"], "hostname": self.agent.get("hostname", "FS01")},
         )
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["orders"]
