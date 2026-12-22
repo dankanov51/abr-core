@@ -126,8 +126,10 @@ server_url() {
 }
 
 main() {
-  local before
+  local before first=yes
   check_machine
+  # Settings that a removed server left behind keep its users, and their passwords.
+  [[ ! -e "${CONF}" ]] || first=no
   before="$(installed_version)"
   WORK="$(mktemp -d /var/tmp/sys-protect-install.XXXXXX)"
   chmod 0755 "${WORK}"
@@ -145,11 +147,12 @@ main() {
   say "Installing SYS-PROTECT and what it needs"
   apt_get update
   # The database first, so that the server finds it running.
-  apt_get install -y mongodb-org-server
+  apt_get install -y --no-install-recommends mongodb-org-server
   systemctl enable --quiet --now mongod.service
   # _apt, the account apt downloads with, reads the package here.
   chmod 0644 "${WORK}/${PACKAGE_FILE}"
-  apt_get install -y --allow-downgrades "${WORK}/${PACKAGE_FILE}"
+  # Without what Debian only recommends, a graphical QEMU and printing among it, which triples the download.
+  apt_get install -y --no-install-recommends --allow-downgrades "${WORK}/${PACKAGE_FILE}"
   systemctl enable --quiet --now smbd.service
 
   say "Starting the server"
@@ -160,13 +163,14 @@ main() {
   echo "SYS-PROTECT $(installed_version) is running."
   echo
   echo "  Web console:  $(server_url)"
-  if [[ -z "${before}" ]]; then
+  [[ -z "${before}" ]] || echo "  Updated from: ${before}"
+  if [[ "${first}" == yes ]]; then
     echo "  User:         $(setting ABR_BOOTSTRAP_ADMIN_USER)"
     echo "  Password:     $(setting ABR_BOOTSTRAP_ADMIN_PASSWORD)"
     echo
     echo "The browser warns about the certificate, which the server made itself. Change the password after signing in."
   else
-    echo "  Updated from: ${before}"
+    echo "  Sign in with the users and passwords this server had before."
   fi
 }
 
