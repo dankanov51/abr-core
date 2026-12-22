@@ -14,6 +14,11 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- One command installs the server on Debian 13, and updates it: `packaging/install.sh`, published with each release. It
+  brings the package `altastor-backup-server`, with the web console, the `abr` command line, the disk tools and the
+  Windows agent, MongoDB from its own repository, and systemd units, and gives every installation a password of its own.
+  `packaging/build-package.sh` builds the package and `.github/workflows/release.yml` publishes it for a tag.
+  [doc/Installation.md](doc/Installation.md) describes it.
 - `scripts/install_librevddk.sh` builds LibreVDDK, the free replacement for the VMware VDDK, for a server that runs from
   its source tree, puts it where the server looks for it and builds `abr-vmdk-tool` again with the VDDK transport. The server
   uses it at once while no other library is chosen. A backup of a VM on an ESXi host without vCenter needs the VDDK

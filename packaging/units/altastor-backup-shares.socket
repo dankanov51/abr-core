@@ -1,0 +1,11 @@
+[Unit]
+Description=SYS-PROTECT Backup & Replication: Samba shares of repositories
+
+[Socket]
+ListenStream=/run/altastor-backup-shares.sock
+SocketGroup=altastor-backup
+SocketMode=0660
+Accept=yes
+
+[Install]
+WantedBy=sockets.target

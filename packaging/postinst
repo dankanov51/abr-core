@@ -1,0 +1,55 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+set -e
+
+CONF=/etc/altastor-backup/server.conf
+APP=/opt/altastor-backup
+
+[ "$1" = configure ] || exit 0
+
+if ! getent passwd altastor-backup >/dev/null; then
+    adduser --system --group --quiet --home /var/lib/altastor-backup --no-create-home \
+        --shell /usr/sbin/nologin altastor-backup
+fi
+# File-level restore opens its small VM with KVM where there is one.
+if getent group kvm >/dev/null; then
+    adduser --quiet altastor-backup kvm
+fi
+
+install -d -m 0755 /etc/altastor-backup
+install -d -m 0750 -o altastor-backup -g altastor-backup /etc/altastor-backup/tls
+install -d -m 0755 -o altastor-backup -g altastor-backup /var/lib/altastor-backup
+
+if [ ! -e "$CONF" ]; then
+    # Every installation gets its own first password. It is used only while the server has no users.
+    password=$(/usr/bin/python3 -c 'import secrets, string
+print("".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(20)))')
+    (
+        umask 077
+        cat > "$CONF.new" <<EOF
+# Settings of this SYS-PROTECT server. What is set here wins over $APP/python/srv/defaults.env, which lists every
+# setting and is replaced by each update. After a change: systemctl restart altastor-backup-server
+
+MONGODB_URI=mongodb://127.0.0.1:27017
+
+# The first administrator, made when the server starts without any users. Change the password after signing in.
+ABR_BOOTSTRAP_ADMIN_USER=admin
+ABR_BOOTSTRAP_ADMIN_PASSWORD=$password
+EOF
+    )
+    chown root:altastor-backup "$CONF.new"
+    chmod 0640 "$CONF.new"
+    mv "$CONF.new" "$CONF"
+fi
+
+"$APP/.venv/bin/python" -m compileall -q "$APP/python" "$APP/.venv/lib" >/dev/null 2>&1 || true
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl enable --quiet altastor-backup-shares.socket altastor-backup-mounts.socket altastor-backup-server.service
+    systemctl restart altastor-backup-shares.socket altastor-backup-mounts.socket
+    # Not before its database is there: install.sh starts both on a new machine.
+    if systemctl is-active --quiet mongod.service || ! grep -q '^MONGODB_URI=mongodb://127\.0\.0\.1:27017' "$CONF"; then
+        systemctl restart --no-block altastor-backup-server.service
+    fi
+fi

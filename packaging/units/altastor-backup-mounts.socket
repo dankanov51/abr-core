@@ -1,0 +1,11 @@
+[Unit]
+Description=SYS-PROTECT Backup & Replication: mounts of SMB repositories
+
+[Socket]
+ListenStream=/run/altastor-backup-mounts.sock
+SocketGroup=altastor-backup
+SocketMode=0660
+Accept=yes
+
+[Install]
+WantedBy=sockets.target
