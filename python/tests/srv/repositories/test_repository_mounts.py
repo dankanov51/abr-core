@@ -244,6 +244,36 @@ class CreateTests(_MountsCase):
         self.assertEqual((error.status_code, error.code), (503, "mounts_broker_unavailable"))
         self.assertIn("systemctl status altastor-backup-mounts.socket", error.message)
 
+    def test_a_server_that_is_root_runs_an_absent_broker_itself(self) -> None:
+        self.broker.refuse["mount"] = broker_client.BrokerAbsent("nothing listens on /run/altastor-backup-mounts.sock")
+        ran = []
+
+        def run(module, operation, arguments, *, service_user, timeout):
+            ran.append((module, operation, service_user))
+            self.broker.refuse.clear()
+            return self.broker("", operation, arguments, timeout=timeout)
+
+        with patch.object(repository_mounts.os, "geteuid", return_value=0), patch.object(broker_client, "run", side_effect=run):
+            created = self.add()
+
+        self.assertEqual(ran, [("python.srv.brokers.mounts_broker", "mount", "root")])
+        self.assertTrue(created["metadata"]["managed_mount"])
+
+    def test_a_server_that_is_not_root_does_not_run_the_broker(self) -> None:
+        self.broker.refuse["mount"] = broker_client.BrokerAbsent("nothing listens on /run/altastor-backup-mounts.sock")
+
+        with patch.object(repository_mounts.os, "geteuid", return_value=1000), patch.object(broker_client, "run") as run:
+            error = self.refused(self.add)
+
+        self.assertEqual(error.code, "mounts_broker_unavailable")
+        run.assert_not_called()
+
+    def test_the_broker_run_for_one_request_answers_over_its_stdin(self) -> None:
+        with self.assertRaises(broker_client.BrokerRefused) as caught:
+            broker_client.run(repository_mounts.BROKER_MODULE, "nothing", {}, service_user="root", timeout=30)
+
+        self.assertIn(caught.exception.code, ("invalid_request", "not_permitted"))
+
     def test_a_later_refusal_unmounts_what_was_mounted(self) -> None:
         with patch.object(repository_checks, "_assert_repository_is_usable", side_effect=api_errors.api_error(422, "x", "probe failed")):
             self.refused(self.add)

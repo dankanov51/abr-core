@@ -23,6 +23,7 @@ MONGODB_URL="https://fastdl.mongodb.org/linux/${MONGODB_ARCHIVE}"
 APT_PACKAGES=(
   apprise
   ca-certificates
+  cifs-utils
   curl
   git
   python3

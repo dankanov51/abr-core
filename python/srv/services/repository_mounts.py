@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import os
+import pwd
 import re
 import socket
 import threading
@@ -31,6 +32,7 @@ SOCKET_ENV = "ABR_MOUNTS_BROKER_SOCKET"
 DEFAULT_SOCKET = "/run/altastor-backup-mounts.sock"
 TIMEOUT_ENV = "ABR_MOUNTS_BROKER_TIMEOUT_SECONDS"
 MOUNTS_ROOT = "/run/altastor-backup-mounts"
+BROKER_MODULE = "python.srv.brokers.mounts_broker"
 DOMAIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,254})")
 NOT_IN_ACCOUNT = frozenset(',=/:*?"<>|')
 
@@ -110,7 +112,19 @@ def mount_arguments(repository_id: str, server: str, share: str, username: str, 
 
 
 def call(operation: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    return broker_client.call(broker_socket(), operation, arguments, timeout=env_int(TIMEOUT_ENV))
+    timeout = env_int(TIMEOUT_ENV)
+    try:
+        return broker_client.call(broker_socket(), operation, arguments, timeout=timeout)
+    except broker_client.BrokerAbsent:
+        # A server started from its source tree as root has no systemd units, and needs none to run the broker.
+        if os.geteuid() != 0:
+            raise
+    try:
+        os.makedirs(MOUNTS_ROOT, mode=0o755, exist_ok=True)
+        os.chmod(MOUNTS_ROOT, 0o755)
+    except OSError as exc:
+        raise broker_client.BrokerUnavailable(f"{MOUNTS_ROOT} could not be made ({exc.strerror or exc})") from exc
+    return broker_client.run(BROKER_MODULE, operation, arguments, service_user=pwd.getpwuid(0).pw_name, timeout=timeout)
 
 
 MANAGED_MARK = "managed_mount"
