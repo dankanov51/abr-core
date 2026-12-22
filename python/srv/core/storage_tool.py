@@ -611,6 +611,11 @@ def disk_tool_has_soap_api(tool_path: Path | None = None) -> bool:
     return _disk_tool_help_mentions(tool_path, "backup", "'soap'")
 
 
+def disk_tool_built_without_vddk(tool_path: Path | None = None) -> bool:
+    """A build without the VDDK headers has the SOAP API alone and names it as the default of --api."""
+    return _disk_tool_help_mentions(tool_path, "backup", "(default: soap)")
+
+
 def disk_tool_takes_group_write(tool_path: Path | None = None) -> bool:
     return _disk_tool_help_mentions(tool_path, "list", GROUP_WRITE_OPTION)
 

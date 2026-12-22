@@ -23,6 +23,7 @@ from ...core.mongo_db_wrapper import load_system_state, persist_system_state
 from ...core.storage_tool import (
     DISK_TOOL_LAUNCHER,
     default_disk_tool_path,
+    disk_tool_built_without_vddk,
     disk_tool_has_soap_api,
 )
 from ...core.utils import utc_now
@@ -518,14 +519,27 @@ def transport_problem(transport: str, tool_path: Path | None = None, *, library:
         problem = library_problem(library)
         if problem:
             return f"The VDDK transport is not available: {problem}. Choose another VDDK library, or use the vSphere SOAP transport"
-        return None
+        return _tool_without_vddk(launcher)
     if transport == VDDK and vddk_library(launcher) is None:
         return (
             "The VDDK transport is not available: the VMware VDDK is not installed (no lib64/libvixDiskLib.so "
-            f"in {DIRECTORY_VARIABLE} or in the vddk folder next to abr-vmdk-tool). Install the VDDK, set a VDDK "
-            "library, or use the vSphere SOAP transport"
+            f"in {DIRECTORY_VARIABLE} or in the vddk folder next to abr-vmdk-tool), and neither is LibreVDDK, its free "
+            f"replacement ({librevddk_library(launcher)}). Install one of them (scripts/install_librevddk.sh builds "
+            "LibreVDDK for a server that runs from its source tree), set a VDDK library, or use the vSphere SOAP "
+            "transport, which backs up VMs through a vCenter only"
         )
-    return None
+    return _tool_without_vddk(launcher) if transport == VDDK else None
+
+
+def _tool_without_vddk(launcher: Path) -> str | None:
+    if not disk_tool_built_without_vddk(launcher):
+        return None
+    return (
+        "The VDDK transport is not available: abr-vmdk-tool on this server is built without the VDDK, with the SOAP API "
+        "alone. Build it again with -DVDDK_DIR naming a LibreVDDK source tree or a VMware VDDK "
+        "(scripts/install_librevddk.sh does both), or use the vSphere SOAP transport, which backs up VMs through a "
+        "vCenter only"
+    )
 
 
 def tool_api_args(transport: str | None) -> list[str]:

@@ -63,8 +63,12 @@ this checkout (`tools/` is git-ignored, so a symlink there works too) and, in a
 packaged install, to `/opt/altastor-backup/tools/abr-vmdk-tool/`.
 
 The server tells the tool which VDDK library to load.
-A new server takes LibreVDDK, `librevddk/lib64/libvixDiskLib.so` next to the launcher's folder (`tools/librevddk/`),
+A new server takes LibreVDDK, `librevddk/lib64/libvixDiskLib.so` next to the launcher's folder (`tools/librevddk/`, or
+`build-linux/librevddk/` of `abr-disk-tools` when the launcher is a symlink to its build),
 and without it the VMware VDDK of `ABR_VMDK_TOOL_VDDK_DIR` or of a `vddk` folder there.
+`scripts/install_librevddk.sh` builds LibreVDDK from the `librevddk` repository into that folder and builds
+`abr-vmdk-tool` again against its headers: a tool built without any VDDK headers has the SOAP API alone, which cannot
+back up the VMs of an ESXi host without vCenter.
 `abr settings vsphere` changes the choice, server-wide or per hypervisor; see `doc/AltaStorCLI.md`.
 
 Hyper-V disks are moved by `abr-vhdx-tool.exe`, on the Hyper-V host itself.

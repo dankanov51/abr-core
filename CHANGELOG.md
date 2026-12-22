@@ -14,6 +14,11 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- `scripts/install_librevddk.sh` builds LibreVDDK, the free replacement for the VMware VDDK, for a server that runs from
+  its source tree, puts it where the server looks for it and builds `abr-vmdk-tool` again with the VDDK transport. The server
+  uses it at once while no other library is chosen. A backup of a VM on an ESXi host without vCenter needs the VDDK
+  transport. The message about a missing VDDK names the script, and an `abr-vmdk-tool` built without the VDDK is now
+  reported before a session starts.
 - SMB repositories that the server mounts itself (added without a path) work when the server runs as root from its
   source tree: without the systemd socket of the mounts broker it starts the broker for each request itself.
   `scripts/check_deps.sh` installs `cifs-utils`, and a missing `mount.cifs` is named with the package to install.
