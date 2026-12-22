@@ -16,10 +16,6 @@ jobs:
     runs-on: ubuntu-latest
     container: debian:trixie
     timeout-minutes: 120
-    env:
-      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
-      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg-cache
-      BUILD_DIR: ${{ github.workspace }}/build
     defaults:
       run:
         shell: bash
@@ -43,7 +39,14 @@ jobs:
         with:
           repository: ${{ github.repository_owner }}/librevddk
           path: librevddk
-      - run: git config --global --add safe.directory '*'
+      # Not in "env" of the job: github.workspace names a folder outside the container there.
+      - run: |
+          git config --global --add safe.directory '*'
+          {
+            echo "VCPKG_ROOT=$GITHUB_WORKSPACE/vcpkg"
+            echo "VCPKG_DEFAULT_BINARY_CACHE=$GITHUB_WORKSPACE/vcpkg-cache"
+            echo "BUILD_DIR=$GITHUB_WORKSPACE/build"
+          } >> "$GITHUB_ENV"
       - run: abr-core/packaging/build-deps.sh
       - uses: actions/cache@v6
         with:
