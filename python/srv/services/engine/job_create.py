@@ -168,8 +168,11 @@ def create_backup_job(payload: dict[str, Any]) -> dict[str, Any]:
     common._ensure_ascii_name(name, field="Job name", code="invalid_job")
     common._ensure_description_text(description, field="Job description", code="invalid_job")
     common._ensure(retention_days > 0, 422, "invalid_job", "retention-days must be greater than 0")
+    mode: dict[str, Any] = {}
+    job_records.apply_backup_mode(mode, payload)
     job_records._ensure_full_backup_schedule(
         {
+            **mode,
             "active_full_schedule": active_full_schedule,
             "active_full_days": active_full_days,
             "synthetic_full_schedule": synthetic_full_schedule,
@@ -236,6 +239,7 @@ def create_backup_job(payload: dict[str, Any]) -> dict[str, Any]:
     _ensure_job_transport(job)
     _ensure_job_guest_consistency(job, task_parameters)
     job["retry_count"], job["retry_interval_minutes"] = backup_retries.settings_from_request(payload, {}, creating=True)
+    job_records.apply_backup_mode(job, payload)
     created = job_views.job_to_dto(job_records._persist_canonical_job(job))
     warnings = _vm_state_warnings(str(inventory["id"]), vm_ids)
     return {**created, "warnings": warnings} if warnings else created
@@ -616,6 +620,8 @@ def create_copy_job(payload: dict[str, Any]) -> dict[str, Any]:
         "last_run_at": None,
         "last_session_id": None,
     }
+    if source_job.get("backup_mode"):
+        job["backup_mode"] = source_job["backup_mode"]
     if not job["source_job_id"]:
         job.pop("source_job_id", None)
         job.pop("source_job_name", None)

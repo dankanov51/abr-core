@@ -4,8 +4,9 @@
 """The Hyper-V reference points that this server's backups left on VMs, and their removal once no job needs them.
 
 A Hyper-V backup turns its recovery checkpoint into a reference point, which keeps the change tracking position of the
-VM's disks for the next incremental. Only the newest reference point of a job that still protects a VM is needed, and
-only while its restore point is in the catalog. Every other one is removed, so that VMs do not gather them.
+VM's disks for the next incremental. Only the newest reference point of a job that still protects a VM is needed, for
+a differential job that of its newest full too, and only while its restore point is in the catalog. Every other one is
+removed, so that VMs do not gather them.
 
 The catalog keeps each reference point a backup left, by inventory, VM and job, in a collection of its own: a restore
 point and its manifest leave the catalog with their chain, and the VM's reference point has to be found after that.
@@ -24,6 +25,7 @@ from pymongo.errors import PyMongoError
 from python.srv.core.mongo_db_wrapper import BACKUPS, HYPERVISORS, JOBS, catalog_records, get_database
 from python.srv.core.utils import utc_now
 from python.srv.services import backup_catalog, catalog_events
+from python.srv.services.backup_mode import job_backup_mode
 from python.srv.services.engine import session_records
 
 logger = logging.getLogger(__name__)
@@ -103,6 +105,20 @@ def point_reference_point(point: dict[str, Any]) -> str:
     return str(platform.get("reference_point_id") or "").strip()
 
 
+def keeps_position(point: dict[str, Any]) -> bool:
+    """Whether a restore point's VM can still tell what changed since it: always, but for a Hyper-V VM, which needs
+    the reference point the backup left."""
+    if str(point.get("hypervisor_kind") or "") != HYPERV_KIND:
+        return True
+    reference = point_reference_point(point)
+    vm_id = str(point.get("vm_id") or "").lower()
+    return bool(reference) and any(
+        str(document.get("reference_point_id") or "").upper() == reference.upper()
+        and str(document.get("vm_id") or "").lower() == vm_id
+        for document in recorded()
+    )
+
+
 def record_point(point: dict[str, Any]) -> bool:
     """Records the reference point of a Hyper-V restore point of a backup job; whether it had one."""
     reference = point_reference_point(point)
@@ -151,11 +167,23 @@ def _point_alive(point_id: str) -> bool:
     return isinstance(point, dict) and str(point.get("status") or "available") not in ("deleting", "deleted")
 
 
+def _newest_full(documents: list[dict[str, Any]]) -> dict[str, Any] | None:
+    fulls = [
+        document
+        for document in documents
+        if _point_alive(str(document.get("point_id") or ""))
+        and (BACKUPS.get(str(document.get("point_id") or "")) or {}).get("full_backup")
+    ]
+    return max(fulls, key=lambda document: str(document.get("created_at") or ""), default=None)
+
+
 def unneeded(inventory_id: str | None = None, vm_id: str | None = None) -> dict[tuple[str, str], list[dict[str, Any]]]:
     """The recorded reference points that no job needs any more, by inventory and VM.
 
     A job needs the newest reference point it left on a VM while the job still exists, still protects the VM, and the
-    restore point of that reference point is still in the catalog. Everything else the catalog records can go.
+    restore point of that reference point is still in the catalog. A differential job needs the one of its newest full
+    backup as well, on the same terms: every run asks what changed since then. Everything else the catalog records can
+    go.
     """
     jobs = {str(job.get("id") or ""): job for job in catalog_records(JOBS)}
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
@@ -170,7 +198,8 @@ def unneeded(inventory_id: str | None = None, vm_id: str | None = None) -> dict[
         protects = isinstance(job, dict) and vm in _job_vm_ids(job)
         newest = max(documents, key=lambda document: str(document.get("created_at") or ""))
         keep = newest if protects and _point_alive(str(newest.get("point_id") or "")) else None
-        stale = [document for document in documents if document is not keep]
+        base = _newest_full(documents) if protects and job_backup_mode(job) == "differential" else None
+        stale = [document for document in documents if document is not keep and document is not base]
         if stale:
             found.setdefault((inventory, str(stale[0].get("vm_id") or vm)), []).extend(stale)
     return found

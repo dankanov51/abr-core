@@ -20,6 +20,10 @@ WORKER_MODE = "file-backup"
 DEFAULT_SCHEDULE = {"type": "daily", "time": "22:00"}
 DEFAULT_KEEP = 14
 MAX_KEEP = 3650
+# A job makes a full backup every time unless told otherwise, which is what jobs from before the choice do
+BACKUP_MODES = ("full", "incremental", "differential")
+DEFAULT_BACKUP_MODE = "full"
+MAX_FULL_EVERY_DAYS = 3650
 MAX_PATHS = 64
 MAX_EXCLUDES = 256
 MAX_PATH_LENGTH = 1024
@@ -31,7 +35,7 @@ WINDOWS_PATH = re.compile(r"^[A-Za-z]:\\(?:[^<>:\"/\\|?*\x00-\x1f]+\\?)*$")
 PATTERN = re.compile(r"^[^<>\"|\x00-\x1f]+$")
 # What abr job edit may change on a file-backup job; the agent is chosen when the job is made
 EDITABLE_FIELDS = frozenset(
-    {"name", "schedule", "enabled", "description", "repo", "repo_id", "paths", "excludes", "keep"}
+    {"name", "schedule", "enabled", "description", "repo", "repo_id", "paths", "excludes", "keep", "backup_mode", "full_every_days"}
 )
 
 
@@ -55,6 +59,19 @@ def _keep_of(settings: dict[str, Any]) -> int:
         return DEFAULT_KEEP
 
 
+def backup_mode_of(settings: dict[str, Any]) -> str:
+    mode = str(settings.get("backup_mode") or "")
+    return mode if mode in BACKUP_MODES else DEFAULT_BACKUP_MODE
+
+
+def full_every_days_of(settings: dict[str, Any]) -> int:
+    """After how many days an incremental or differential job makes a new full backup; 0: only the first is one."""
+    try:
+        return max(0, int(settings.get("full_every_days") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def normalize_file_backup_fields(
     item: dict[str, Any], repository_name: Callable[[str], str], agent_name: Callable[[str], str]
 ) -> None:
@@ -72,6 +89,8 @@ def normalize_file_backup_fields(
         "repository_name": repository_name(repository_id) or str(settings.get("repository_name") or ""),
         "paths": [str(value) for value in settings.get("paths") or []],
         "excludes": [str(value) for value in settings.get("excludes") or []],
+        "backup_mode": backup_mode_of(settings),
+        "full_every_days": full_every_days_of(settings),
         "keep": _keep_of(settings),
         "last_result": settings.get("last_result") if isinstance(settings.get("last_result"), dict) else None,
     }
@@ -88,6 +107,8 @@ def file_backup_view(job: dict[str, Any]) -> dict[str, Any]:
         "repository": {"id": settings.get("repository_id") or None, "name": settings.get("repository_name") or None},
         "paths": list(settings.get("paths") or []),
         "excludes": list(settings.get("excludes") or []),
+        "backup_mode": backup_mode_of(settings),
+        "full_every_days": full_every_days_of(settings),
         "keep": _keep_of(settings),
         "last_result": settings.get("last_result") if isinstance(settings.get("last_result"), dict) else None,
     }
@@ -156,7 +177,7 @@ def apply_settings(
     creating: bool,
 ) -> bool:
     """Take the agent (on creation), the repository (resolved by the caller, None when the request names none), the
-    folders, the exclusions and the count of a request into the job. Answers whether any changed."""
+    folders, the exclusions, the backup mode and the count of a request into the job. Answers whether any changed."""
     settings = dict(settings_of(job))
     changed = False
     if agent is not None:
@@ -172,6 +193,26 @@ def apply_settings(
         changed = True
     if payload.get("excludes") is not None:
         settings["excludes"] = normalize_excludes(payload["excludes"])
+        changed = True
+    if payload.get("backup_mode") not in (None, ""):
+        mode = str(payload["backup_mode"]).strip().lower()
+        if mode not in BACKUP_MODES:
+            raise api_error(422, "invalid_job", f"backup_mode must be one of {', '.join(BACKUP_MODES)}", backup_mode=mode)
+        settings["backup_mode"] = mode
+        changed = True
+    if payload.get("full_every_days") is not None:
+        try:
+            days = int(payload["full_every_days"])
+        except (TypeError, ValueError):
+            days = -1
+        if not 0 <= days <= MAX_FULL_EVERY_DAYS:
+            raise api_error(
+                422,
+                "invalid_job",
+                f"full_every_days is the number of days between full backups, from 1 to {MAX_FULL_EVERY_DAYS}, or 0 for "
+                "none after the first",
+            )
+        settings["full_every_days"] = days
         changed = True
     if payload.get("keep") is not None:
         try:

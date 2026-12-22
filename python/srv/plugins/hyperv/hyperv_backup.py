@@ -678,6 +678,23 @@ def _change_ids(
     return found, missing, resized
 
 
+def _recorded_disks(disks: list[dict[str, Any]], parent: dict[str, Any], slots: list[str]) -> bool:
+    """Whether the previous backup holds every disk in slots: one it holds has no change tracking at all, such as a
+    VHD disk, while any other was added to the VM since."""
+    for index, disk in enumerate(disks, start=1):
+        if disk["slot"] not in slots:
+            continue
+        try:
+            entry = _resolve_parent_disk_entry(
+                parent, datastore_path=disk["datastore_path"], uuid=disk["uuid"], index=index
+            )
+        except VCenterBackupError:
+            entry = None
+        if entry is None:
+            return False
+    return True
+
+
 def run_hyperv_backup(
     task: dict[str, Any],
     progress_callback: ProgressCallback = None,
@@ -716,6 +733,8 @@ def run_hyperv_backup(
     if encryption_changed_since_last_backup(task, parameters):
         incremental = False
         resolved_backup_type, resolved_backup_reason = "ActiveFull", "EncryptionKeyChanged"
+    # A differential is an incremental on the chain's full, to which the session's parent is bound.
+    differential = bool(parameters.get("differential"))
 
     repository = _resolve_repository(task)
     try:
@@ -763,7 +782,7 @@ def run_hyperv_backup(
         "prepare",
         5,
         f"Hyper-V backup of {vm_name} ({vm_id}) from inventory {inventory_name}: "
-        f"{'incremental' if incremental else 'full'} backup ({resolved_backup_type}, {resolved_backup_reason}) "
+        f"{('differential' if differential else 'incremental') if incremental else 'full'} backup ({resolved_backup_type}, {resolved_backup_reason}) "
         f"to {repository_label}",
         vm_name=vm_name,
         backup_root=str(task_root),
@@ -887,6 +906,9 @@ def run_hyperv_backup(
                     # Only the disks without a position start over; the others go on incrementally.
                     # A session in which every disk starts over is a full backup.
                     every_disk = len(without) + len(resized) == len(disks)
+                    if differential and not every_disk:
+                        # Every differential until the next full would hold these disks whole: a new chain holds them once.
+                        every_disk = bool(resized) or not _recorded_disks(disks, previous, without)
                     outcome = (
                         "taking a full backup"
                         if every_disk
@@ -975,7 +997,8 @@ def run_hyperv_backup(
             except HyperVError as exc:
                 message = (
                     f"Recovery checkpoint {checkpoint_id} of {vm_name} could not be turned into a reference point "
-                    f"({exc}); it is removed instead, and the next backup of {vm_name} is a full backup"
+                    f"({exc}); it is removed instead"
+                    + ("" if incremental and differential else f", and the next backup of {vm_name} is a full backup")
                 )
                 _warn(progress_callback, "finalize", 89, message, code="reference_point_failed", vm_name=vm_name)
                 warnings.append(message)
@@ -1006,7 +1029,7 @@ def run_hyperv_backup(
                 "excluded_disks": excluded_disks,
                 "reference_point_id": reference_point_id,
             }
-            backup_mode = "incremental" if incremental else "full"
+            backup_mode = ("differential" if differential else "incremental") if incremental else "full"
             base_point_id = (
                 str(parameters.get("parent_point_id") or "") or None if incremental and previous is not None else None
             )
@@ -1027,8 +1050,8 @@ def run_hyperv_backup(
                 "encryption_enabled": bool(encryption_algorithm),
                 "encryption_algorithm": encryption_algorithm,
                 "service_type": service_type,
-                "incremental": incremental,
-                "differential": False,
+                "incremental": incremental and not differential,
+                "differential": incremental and differential,
                 "cbt_enabled": all(disk.get("change_id") for disk in disk_outputs),
                 "snapshot_name": hyperv_details["checkpoint_id"],
                 "snapshot_moref": "",
@@ -1119,8 +1142,8 @@ def run_hyperv_backup(
             "resolved_backup_type": resolved_backup_type,
             "resolved_backup_reason": resolved_backup_reason,
             "parent_point_id": base_point_id,
-            "incremental": incremental,
-            "differential": False,
+            "incremental": incremental and not differential,
+            "differential": incremental and differential,
             "snapshot_removed": True,
             "stop_requested_after_completion": stop_requested_after_completion,
             **hyperv_details,

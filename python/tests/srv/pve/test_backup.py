@@ -1203,6 +1203,82 @@ class SessionTests(unittest.TestCase):
         self.assertEqual((outcome["resolved_backup_type"], outcome["backup_mode"]), ("Incremental", "incremental"))
         self.assertEqual([disk["store_mode"] for disk in outcome["disks"]], ["incremental", "incremental", "full"])
 
+    def _differential(self, previous: str, scsi0_bytes: int = 5 << 30) -> tuple[FakeCluster, dict]:
+        """A differential run of a job whose newest point is previous: the full itself or a differential on it."""
+        disks = [
+            {"drive": "scsi0", "capacity_bytes": scsi0_bytes},
+            {"drive": "efidisk0", "capacity_bytes": 528 << 10},
+            {"drive": "tpmstate0", "capacity_bytes": 4 << 20},
+        ]
+        self.previous = {"task_id": "task-0", "disks": disks}
+        base = {"id": "point-full", "status": "available", "full_backup": True, "execution_type": "ActiveFull"}
+        newest = base if previous == "point-full" else {
+            "id": previous, "status": "available", "execution_type": "Incremental", "differential": True,
+            "parent_point_id": "point-full",
+        }
+        self.enterContext(patch.dict(BACKUPS, {"point-full": base, previous: newest}, clear=True))
+        self.enterContext(patch.object(pve_backup, "_previous_manifest", lambda **kw: (newest, self.previous)))
+        self.enterContext(patch.object(pve_backup.session_manifests, "point_manifest", lambda point: {"disks": disks}))
+        cluster = FakeCluster(
+            _result(
+                {
+                    "scsi0": ("use", "reuse", "incremental"),
+                    "efidisk0": ("use", "reuse", "incremental"),
+                    "tpmstate0": ("new", "new", "full"),
+                }
+            )
+        )
+        return cluster, {
+            "differential": True,
+            "parent_point_id": previous,
+            "resolved_backup_type": "Incremental",
+            "resolved_backup_reason": "StandardDifferential",
+        }
+
+    def test_the_first_differential_after_the_full_needs_no_merge(self):
+        cluster, parameters = self._differential("point-full")
+        with patch.object(pve_backup, "merge_staged") as merge:
+            outcome = self.run_session(cluster, parameters)
+        merge.assert_not_called()
+        run = cluster.shell_.written["/run/abr/backup-9002.json"]
+        self.assertEqual(run["disks"]["drive-scsi0"]["name"], "scsi0")
+        self.assertEqual(
+            (outcome["backup_mode"], outcome["resolved_backup_type"], outcome["parent_point_id"]),
+            ("differential", "Incremental", "point-full"),
+        )
+        self.assertEqual((outcome["differential"], outcome["incremental"]), (True, False))
+
+    def test_a_later_differential_is_staged_merged_and_hangs_on_the_full(self):
+        cluster, parameters = self._differential("point-d1")
+        self._with_object_lock(7)
+        merged: list[dict] = []
+
+        def merge(outputs, **kwargs):
+            merged.append(kwargs)
+            for output in outputs:
+                output["abr_backup_name"] = output["drive"]
+
+        for drive in ("scsi0", "efidisk0", "tpmstate0"):
+            cluster.result["disks"][drive_device(drive)]["name"] = f"staged-{drive}"
+        with patch.object(pve_backup, "merge_staged", merge):
+            outcome = self.run_session(cluster, parameters)
+        run = cluster.shell_.written["/run/abr/backup-9002.json"]
+        self.assertEqual(run["disks"]["drive-scsi0"]["name"], "staged-scsi0")
+        self.assertNotIn("immutability", run["options"])
+        self.assertEqual((merged[0]["previous_point"]["id"], merged[0]["base_point_id"]), ("point-d1", "point-full"))
+        self.assertEqual((merged[0]["lock_days"], merged[0]["replace"]), (7, False))
+        self.assertEqual((outcome["parent_point_id"], outcome["backup_mode"]), ("point-full", "differential"))
+        self.assertEqual([disk["abr_backup_name"] for disk in outcome["disks"]], ["scsi0", "efidisk0", "tpmstate0"])
+
+    def test_a_disk_resized_since_the_full_starts_a_new_chain(self):
+        cluster, parameters = self._differential("point-d1", scsi0_bytes=4 << 30)
+        cluster.result = _result({drive: ("new", "new", "full") for drive in ("scsi0", "efidisk0", "tpmstate0")})
+        outcome = self.run_session(cluster, parameters)
+        run = cluster.shell_.written["/run/abr/backup-9002.json"]
+        self.assertEqual({disk["bitmap"] for disk in run["disks"].values()}, {"new"})
+        self.assertEqual((outcome["backup_mode"], outcome["parent_point_id"]), ("full", None))
+        self.assertTrue(any("scsi0 of web were added or changed size" in message for message in self._messages()))
+
     def test_lost_bitmaps_make_the_session_a_full_and_say_why(self):
         self.previous = {
             "task_id": "task-0",

@@ -12,6 +12,38 @@ from python.srv.core.storage_tool import normalize_immutability_retention_scope
 RequestedBackupMode = Literal["auto", "full"]
 EffectiveBackupMode = Literal["full", "incremental"]
 
+# How a backup job continues after its first full backup: with a full every time, with the changes since the previous
+# backup, or with the changes since the last full.
+JOB_BACKUP_MODES = ("full", "incremental", "differential")
+DEFAULT_JOB_BACKUP_MODE = "incremental"
+
+
+def parse_job_backup_mode(value: Any) -> str:
+    """The backup mode a request names. Raises ValueError for any other text."""
+    mode = str(value or "").strip().lower()
+    if mode not in JOB_BACKUP_MODES:
+        raise ValueError(f"backup_mode must be one of {', '.join(JOB_BACKUP_MODES)}")
+    return mode
+
+
+def job_backup_mode(job: dict[str, Any] | None) -> str:
+    """The mode of a backup job. Jobs made before the choice existed are incremental, which is what they were."""
+    stored = str((job or {}).get("backup_mode") or "").strip().lower()
+    if str((job or {}).get("job_type") or "backup") != "backup" or stored not in JOB_BACKUP_MODES:
+        return DEFAULT_JOB_BACKUP_MODE
+    return stored
+
+
+def session_mode_flags(job: dict[str, Any] | None, execution_type: str) -> dict[str, bool]:
+    """What a session's parameters say of its type: a differential is an Incremental that builds on the chain's full."""
+    differential = execution_type == "Incremental" and job_backup_mode(job) == "differential"
+    return {
+        "incremental": execution_type == "Incremental" and not differential,
+        "differential": differential,
+        "synthetic_full": execution_type == "SyntheticFull",
+        "active_full": execution_type == "ActiveFull",
+    }
+
 
 def restore_point_copied_at(point: dict[str, Any] | None) -> Any:
     copied = (point or {}).get("copy_source")

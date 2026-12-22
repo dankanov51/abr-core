@@ -2,7 +2,7 @@
 
 The inventory source **Windows Client / Server** backs up files of Windows machines through a small agent,
 `abr-agent`, that runs on each machine as a Windows service. Agents sign up and show their machines in the inventory,
-and file-backup jobs back up folders of a machine into a repository. Restore follows.
+and file-backup jobs back up folders of a machine into a repository, from which files go back to a machine.
 
 ## How an agent signs up
 
@@ -44,8 +44,9 @@ installation (`/opt/altastor-backup`) or of this checkout. The MSI is built in t
 ## File-backup jobs
 
 A file-backup job names one agent, the folders to back up (`C:\Users`, `D:\Data`), exclusions (`*.tmp`,
-`C:\Users\*\AppData`), one local, SMB or S3 repository and how many backups to keep (14 by default); it runs daily
-at 22:00 unless its schedule says otherwise, and with `POST /api/v1/jobs/{id}/start`.
+`C:\Users\*\AppData`), one local, SMB or S3 repository, the backup mode (full by default) and how many backups to
+keep (14 by default); it runs daily at 22:00
+unless its schedule says otherwise, and with `POST /api/v1/jobs/{id}/start`.
 
 - A run opens an order for the agent and waits. The agent gets it with its next report (within 30 seconds), reads the
   folders, and sends them as a tar (pax) archive in parts of 8 MiB. The session shows what has come in.
@@ -60,13 +61,42 @@ at 22:00 unless its schedule says otherwise, and with `POST /api/v1/jobs/{id}/st
   server), sends nothing for 10 minutes, or reports a failure. Stopping the session cancels the order, and the agent
   ends at its next part.
 - Orders live in the server's memory, as long as their session: a restart of the server ends the run.
-- Each run is a full backup; incremental runs follow.
+
+### Backup modes
+
+`backup_mode` of the job says what a run backs up; it can be changed at any time and counts from the next run.
+
+| Mode | A run backs up | A restore reads |
+| --- | --- | --- |
+| `full` | every file | that backup |
+| `incremental` | what changed since the previous backup | the last full and every incremental up to that backup |
+| `differential` | what changed since the last full | the last full and that backup |
+
+- The first run of an incremental or differential job is a full. `full_every_days` makes a new one after so many days;
+  0, the default, never does. A run is also a full when the index or a backup of the chain is gone from the
+  repository, or when the agent is older than 1.3.0; the session says why.
+- `keep` counts backups, and what these build on is kept as well. An incremental job without further fulls therefore
+  keeps every backup it ever made, since the newest one needs them all; give such a job a full every few weeks. A
+  differential job keeps its full and the newest `keep` differentials.
+- Beside each backup of such a job the server keeps an index of the files the machine had (`<name>.index.gz`, in S3
+  `<name>.index`): name, size and time. The agent fetches the index of the backup it builds on and leaves out each file
+  whose size and time (to 100 ns) are the same. A program that changes a file and sets its old time back, and keeps its
+  size, goes unnoticed until the next full, as with other file backups that go by the time.
+- An incremental is stored as `<job ID>_<UTC time>_inc_<time of the backup it builds on>.tar`, a differential with
+  `_diff_`. It holds the new and changed files, every folder, and as its last entry `.abr-changes`, which lists the
+  files and folders that are gone (`R`) and files whose copy is not whole (`I`), which the next run takes again.
+- A file that cannot be read in a run, a folder that cannot be opened or a drive that is away stays in the backup as the
+  one before holds it, with a warning. A file that was deleted, or that the job no longer backs up, is gone from the
+  later backups and stays in the earlier ones.
 
 ## Restoring files
 
 Every backup a file-backup job keeps is a restore point of the machine's files, `files:<repository ID>:<name>`;
 `GET /api/v1/agents/{id}/backups` lists them, newest first.
 
+- Each says its `type`, and `restorable` is false when a backup it builds on is no longer in the repository. An
+  incremental or differential opens as the machine was at that time: the server lays the backups of its chain over each
+  other. A chain in S3 is fetched whole for that.
 - `POST /api/v1/restore/files/sessions` with such a point opens it like a VM's restore point, without nbdkit or
   libguestfs: the server reads the archive's members once (from the repository's file, or a copy the disk tool fetches
   from S3) and answers the same calls: the drives as volumes, folder pages, entries, searches, sizes and downloads as
@@ -94,7 +124,7 @@ Every backup a file-backup job keeps is a restore point of the machine's files, 
 | `GET /api/v1/agents/registration-tokens` | `inventory.view` | Tokens that have not expired, without their values |
 | `POST /api/v1/agents/registration-tokens` | `inventory.create` | A new token, `{"valid_days": 7}`, with the install command |
 | `DELETE /api/v1/agents/registration-tokens/{id}` | `inventory.delete` | Revoke a token |
-| `POST /api/v1/jobs/file-backup` | `job.create` | A file-backup job: `name`, `agent_id`, `paths`, `excludes`, `repo` or `repo_id`, `keep`, `schedule` |
+| `POST /api/v1/jobs/file-backup` | `job.create` | A file-backup job: `name`, `agent_id`, `paths`, `excludes`, `repo` or `repo_id`, `backup_mode`, `full_every_days`, `keep`, `schedule` |
 | `GET /api/v1/agents/{id}/backups` | `restore.view` | The machine's stored backups, the restore points of its files |
 | `POST /api/v1/restore/files/sessions/{id}/restores` | `restore.files_restore` | Write `items` of a file-backup session to a machine: `target_folder`, `overwrite`, `agent_id` |
 
@@ -103,8 +133,9 @@ The agent's own calls need no session:
 | Call | Authentication | What |
 | --- | --- | --- |
 | `POST /agent/v1/register` | the registration token in the body | Sign up: machine ID, host name, domain, Windows version, client or server, volumes. Answers the agent ID and key |
-| `POST /agent/v1/heartbeat` | `agent_id` and `agent_key` in the body (the agent sends them only after checking the server's certificate), or `X-ABR-Agent-Id` and `Authorization: Bearer <agent key>` | Report in. Answers when to report again and the agent's orders: `{"id", "type": "file-backup", "paths", "excludes", "part_bytes"}` |
+| `POST /agent/v1/heartbeat` | `agent_id` and `agent_key` in the body (the agent sends them only after checking the server's certificate), or `X-ABR-Agent-Id` and `Authorization: Bearer <agent key>` | Report in. Answers when to report again and the agent's orders: `{"id", "type": "file-backup", "paths", "excludes", "part_bytes"}`, of an incremental or differential job also `"mode"` and, unless the run is a full, `"base": {"size", "sha256"}` |
+| `POST /agent/v1/orders/{id}/base` | `agent_id` and `agent_key` in the body, with `offset` | Up to 8 MiB from `offset` of the index of the backup the order builds on: lines `f<tab>size<tab>time<tab>name` and `d<tab><tab><tab>name` |
 | `POST /agent/v1/orders/{id}/parts` | a first line of JSON in the body: `agent_id`, `agent_key`, `index` | The next part of the order's archive, after that line. A part sent again is taken once; 409 `order_cancelled` stops the agent |
-| `POST /agent/v1/orders/{id}/finish` | `agent_id` and `agent_key` in the body | `status` completed or failed with `message`; `files`, `folders`, `bytes`, `skipped_count`, `skipped`, `archive_bytes`, `archive_sha256` |
+| `POST /agent/v1/orders/{id}/finish` | `agent_id` and `agent_key` in the body | `status` completed or failed with `message`; `files`, `folders`, `bytes`, `skipped_count`, `skipped`, `archive_bytes`, `archive_sha256`; `used_base`, `unchanged` and `removed` when the archive builds on the order's base |
 | `POST /agent/v1/restores/{id}/data` | `agent_id` and `agent_key` in the body, with `offset` | Up to 8 MiB of a restore's archive from `offset`. A restore order in the heartbeat's answer is `{"id", "type": "file-restore", "size", "sha256", "target_folder", "overwrite", "part_bytes"}` |
 | `POST /agent/v1/restores/{id}/finish` | `agent_id` and `agent_key` in the body | `status` completed or failed with `message`; `files`, `folders`, `bytes`, `existing_count`, `existing`, `failed_count`, `failed` |

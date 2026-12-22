@@ -13,6 +13,11 @@
 4. Read the provider's result file, write the manifest and register the session; a failed or stopped run is
    discarded, as it is for the other platforms.
 
+PVE clears a disk's bitmap with every backup, so it only tells what changed since the last one. A differential is made
+from that: vzdump writes these changes under a staging name into the session's folder, the server merges them with the
+changes the chain already holds since its full (the previous differential, usually) into the disk's backup, and removes
+the staged one. Object Lock holds only the merged backup.
+
 A disk can be backed up in full within an incremental session: the TPM state always is, since PVE attaches it only
 for the backup, and so is a disk whose bitmap a VM restart or migration lost. Each disk's chain starts at its newest
 full backup.
@@ -50,11 +55,13 @@ from ...core.mongo_db_wrapper import (
 )
 from ...core.server_defaults import env_int
 from ...core.share_accounts import hosts_account, missing_hosts_account
+from ...core.subprocess_util import ProcessCancelled
 from ...core.storage_tool import (
     StorageToolError,
     describe_bytes,
     disk_tool_immutability_args,
     chain_source_names,
+    copy_disk_tool_chain,
     disk_tool_storage_args,
     disk_tool_supports_retention_till,
     extract_s3_config,
@@ -62,6 +69,7 @@ from ...core.storage_tool import (
     is_s3_repository,
     list_disk_tool_backups,
     make_durable,
+    remove_disk_tool_backup,
     run_disk_tool_json,
     safe_path_component,
 )
@@ -73,7 +81,9 @@ from ...services.backup_mode import (
     encryption_changed_since_last_backup,
     resolve_job_backup_mode,
 )
+from ...services.engine import point_records
 from ...services.repository_mounts import account_and_domain
+from ...services.restore_chains import RestoreChainError, disk_chains
 from ..hyperv.hyperv_backup import (
     _discard_session,
     _make_task_root,
@@ -154,6 +164,14 @@ def backup_name(key: str) -> str:
     """Stable from one backup of a disk to the next, since a synthetic full pairs a disk's backups by name; each
     session has a folder of its own."""
     return key
+
+
+STAGED = "staged-"
+
+
+def staged_name(key: str) -> str:
+    """Where vzdump writes the changes of a differential until they are merged into the disk's backup."""
+    return STAGED + backup_name(key)
 
 
 def run_base(vmid: str, storage: str = SHARED_STORAGE) -> str:
@@ -537,10 +555,11 @@ def build_run_file(
     bandwidth_limit: int | None = None,
     sizes: dict[str, int] | None = None,
     fleecing_storage: str = "",
+    staged: bool = False,
 ) -> dict[str, Any]:
     parallel = 1 if bandwidth_limit else env_int("ALTASTOR_PVE_PARALLEL_DISKS")
     options: dict[str, Any] = {"compression": int(compression), "parallel_disks": parallel}
-    if immutability:
+    if immutability and not staged:
         options["immutability"] = immutability
     if bandwidth_limit:
         options["bwlimit"] = max(int(bandwidth_limit), 1)
@@ -562,7 +581,7 @@ def build_run_file(
         "options": options,
         "disks": {
             drive_device(disk["drive"]): {
-                "name": backup_name(disk["drive"]),
+                "name": staged_name(disk["drive"]) if staged else backup_name(disk["drive"]),
                 "bitmap": bitmaps[disk["drive"]],
                 "size": int((sizes or {}).get(disk["drive"]) or disk["capacity_bytes"]),
             }
@@ -937,6 +956,117 @@ def disk_outputs(
             }
         )
     return outputs
+
+
+def changed_disks(disks: list[dict[str, Any]], base: dict[str, Any]) -> list[str]:
+    """The disks that the full backup of a chain does not hold at their size. Every differential on it would hold them
+    whole, so a new full is the better start. The TPM state is always backed up whole."""
+    held = {
+        str(entry.get("drive") or ""): int(entry.get("configured_bytes") or entry.get("capacity_bytes") or 0)
+        for entry in base.get("disks") or []
+        if isinstance(entry, dict)
+    }
+    return [
+        disk["drive"]
+        for disk in disks
+        if disk["drive"] != TPM_KEY and held.get(disk["drive"]) != int(disk["capacity_bytes"])
+    ]
+
+
+def merge_staged(
+    outputs: list[dict[str, Any]],
+    *,
+    previous_point: dict[str, Any],
+    base_point_id: str,
+    repository: dict[str, Any],
+    abr_path: str,
+    encryption_key: str,
+    compression_level: int,
+    lock_days: int | None,
+    written: list[str],
+    replace: bool,
+    stopped: Callable[[], bool],
+    emit: Callable[..., None],
+) -> None:
+    """Turn what vzdump staged into the disks' backups: the changes since the chain's full, the staged ones over those
+    the chain already holds. Updates outputs and written. The staged backups go once every disk is merged.
+
+    A disk whose chain started again after the full, as when PVE lost its bitmap, becomes a full backup of the disk.
+    """
+    earlier: dict[str, tuple[Any, ...]] = {}
+    if any(output["store_mode"] == "incremental" for output in outputs):
+        try:
+            earlier = {chain.name: chain.layers for chain in disk_chains(previous_point, repository)}
+        except RestoreChainError as exc:
+            raise PveBackupError(f"The changes since the last full backup cannot be read: {exc}") from exc
+    staged = [output for output in outputs if str(output["abr_backup_name"]).startswith(STAGED)]
+    for position, output in enumerate(staged, start=1):
+        if stopped():
+            raise TaskStopRequested("Session stop requested")
+        drive, name = output["drive"], backup_name(output["drive"])
+        layers = []
+        if output["store_mode"] == "incremental":
+            layers = list(earlier.get(drive) or ())
+            if not layers:
+                raise PveBackupError(f"The chain of the previous backup holds no backup of disk {drive} to merge with")
+            if layers[0].point_id == base_point_id:
+                layers = layers[1:]
+            else:
+                output["store_mode"], output["previous_change_id"] = "full", ""
+        source, names = chain_source_names(
+            [*(layer.folder for layer in layers), abr_path],
+            [*(layer.name for layer in layers), str(output["abr_backup_name"])],
+        )
+        emit("finalize", 88, f"Merging the changes of {drive} since the last full backup ({position} of {len(staged)})")
+        if replace:
+            # A session followed again after a restart may have merged this disk before.
+            try:
+                remove_disk_tool_backup(repository, abr_path, name, timeout=120)
+            except StorageToolError:
+                logger.debug("No earlier merge of disk %s to remove from %s", drive, abr_path)
+        written.append(name)
+        try:
+            merged = copy_disk_tool_chain(
+                source_repository=repository,
+                source_abr_path=source,
+                source_names=names,
+                destination_repository=repository,
+                destination_abr_path=abr_path,
+                backup_name=name,
+                compression_level=compression_level,
+                encryption_key=encryption_key,
+                source_encryption_key=encryption_key,
+                retention_days=lock_days,
+                should_cancel=stopped,
+            )
+        except ProcessCancelled as exc:
+            raise TaskStopRequested("Session stop requested") from exc
+        except StorageToolError as exc:
+            raise PveBackupError(f"Merging the changes of disk {drive} since the last full backup failed: {exc}") from exc
+        logical, stored = int(merged.get("raw_data_size") or 0), int(merged.get("stored_data_size") or 0)
+        output.update(
+            {
+                "abr_backup_name": name,
+                "logical_bytes": logical,
+                "stored_bytes": stored,
+                "compression_ratio": _compression_ratio(logical, stored),
+            }
+        )
+    for output in staged:
+        name = staged_name(output["drive"])
+        try:
+            remove_disk_tool_backup(repository, abr_path, name, timeout=120)
+        except StorageToolError as exc:
+            emit(
+                "finalize",
+                89,
+                f"The staged changes {name} of this session could not be removed from {abr_path} and take up room "
+                f"there; no restore point needs them: {exc}",
+                log_level="warn",
+            )
+            continue
+        if name in written:
+            written.remove(name)
 
 
 def session_kind(outputs: list[dict[str, Any]], incremental_wanted: bool, reason: str) -> tuple[str, str, bool]:
@@ -1480,6 +1610,8 @@ def run_pve_backup(task: dict[str, Any], progress_callback: ProgressCallback = N
     if resumed is None and not unrecorded:
         _remove_left_session_data(task, repository, progress_callback)
     previous_point, previous = _previous_manifest(parameters=parameters, vm_name=vm_name, vm_id=vmid)
+    # The full that a differential builds on; its own parent is that full, whatever backup it continues from.
+    base_point = point_records.chain_base(previous_point) if parameters.get("differential") and incremental and previous_point else None
     warnings: list[str] = []
     written: list[str] = []
     stop = {"requested": False}
@@ -1520,7 +1652,18 @@ def run_pve_backup(task: dict[str, Any], progress_callback: ProgressCallback = N
             disks = [disk for disk in vm_disks(vmid, config) if disk["backup"]]
             if not disks:
                 raise PveBackupError(f"VM {vm_name} ({vmid}) has no disk vzdump backs up: each is marked backup=0")
-            written = [backup_name(disk["drive"]) for disk in disks]
+            if base_point is not None and resumed is None:
+                changed = changed_disks(disks, session_manifests.point_manifest(base_point))
+                if changed:
+                    incremental, base_point = False, None
+                    emit(
+                        "prepare",
+                        9,
+                        f"Disk(s) {', '.join(changed)} of {vm_name} were added or changed size since the last full "
+                        "backup, so this run is a full backup that later differentials build on",
+                    )
+            staged = base_point is not None and base_point["id"] != str((previous_point or {}).get("id") or "")
+            written = [(staged_name if staged else backup_name)(disk["drive"]) for disk in disks]
             firewall_digest = cluster.firewall_digest(node, vmid)
             if resumed is None:
                 unchanged = _unchanged_session(
@@ -1574,6 +1717,7 @@ def run_pve_backup(task: dict[str, Any], progress_callback: ProgressCallback = N
                         previous=previous,
                         incremental=incremental,
                         run_repository=run_repository,
+                        staged=staged,
                         secrets=secrets,
                         compression_level=compression_level,
                         repository=repository,
@@ -1683,6 +1827,9 @@ def run_pve_backup(task: dict[str, Any], progress_callback: ProgressCallback = N
                     previous=previous,
                     previous_point=previous_point,
                     incremental=incremental,
+                    base_point=base_point,
+                    encryption_key=encryption_key,
+                    resumed=resumed is not None,
                     resolved_backup_reason=resolved_backup_reason,
                     compression_level=compression_level,
                     encryption_algorithm=encryption_algorithm,
@@ -1776,6 +1923,9 @@ def _register(
     previous: dict[str, Any] | None,
     previous_point: dict[str, Any] | None,
     incremental: bool,
+    base_point: dict[str, Any] | None,
+    encryption_key: str,
+    resumed: bool,
     resolved_backup_reason: str,
     compression_level: int,
     encryption_algorithm: Any,
@@ -1839,6 +1989,25 @@ def _register(
             "after the previous backup, so they were backed up in full",
             log_level="warn",
         )
+    if any(str(output["abr_backup_name"]).startswith(STAGED) for output in outputs):
+        if previous_point is None or base_point is None:
+            raise PveBackupError("The full backup that this differential builds on is no longer in the catalog")
+        plan = _object_lock_plan(task, repository, lambda *_args, **_extra: None)
+        merge_staged(
+            outputs,
+            previous_point=previous_point,
+            base_point_id=str(base_point["id"]),
+            repository=repository,
+            abr_path=abr_path,
+            encryption_key=encryption_key,
+            compression_level=compression_level,
+            lock_days=int((plan or {}).get("lock_days") or 0) or None,
+            written=written,
+            replace=resumed,
+            stopped=stopped,
+            emit=emit,
+        )
+    differential = incremental and base_point is not None
     resolved_backup_type, resolved_backup_reason, incremental = session_kind(
         outputs, incremental, resolved_backup_reason
     )
@@ -1863,10 +2032,12 @@ def _register(
         "firewall_digest": firewall_digest,
         "power_state": str(located.get("status") or ""),
     }
-    backup_mode = "incremental" if incremental else "full"
-    base_point_id = (
-        str(parameters.get("parent_point_id") or "") or None if incremental and previous is not None else None
-    )
+    differential = differential and incremental
+    parent_point = (base_point if differential else previous_point) if incremental else None
+    backup_mode = ("differential" if differential else "incremental") if incremental else "full"
+    base_point_id = None
+    if incremental and previous is not None:
+        base_point_id = str((base_point or {}).get("id") if differential else parameters.get("parent_point_id") or "") or None
     compression_ratio = _compression_ratio(total_read, total_stored)
     storage_mode = "s3" if is_s3_repository(repository) else "local"
     reported = {
@@ -1877,8 +2048,8 @@ def _register(
         "resolved_backup_type": resolved_backup_type,
         "resolved_backup_reason": resolved_backup_reason,
         "parent_point_id": base_point_id,
-        "incremental": incremental,
-        "differential": False,
+        "incremental": incremental and not differential,
+        "differential": differential,
         "pve": pve_details,
         "backup_root": str(task_root),
         "repository_id": str(repository.get("id") or ""),
@@ -1922,7 +2093,7 @@ def _register(
             task_root,
             destination_root,
             written,
-            previous_point if incremental else None,
+            parent_point,
             emit,
         )
     )
@@ -2167,6 +2338,7 @@ def _start(
     previous: dict[str, Any] | None,
     incremental: bool,
     run_repository: dict[str, Any],
+    staged: bool,
     secrets: dict[str, str],
     compression_level: int,
     repository: dict[str, Any],
@@ -2311,6 +2483,7 @@ def _start(
         bandwidth_limit=parameters.get("pve_bandwidth_limit"),
         sizes=exported_sizes(disks, previous if incremental else None, bitmaps),
         fleecing_storage=fleecing,
+        staged=staged,
     )
     # The secrets stay out of the run file: the node helper keeps them in memory and hands them to the task alone. A
     # run without any says so with an empty set.

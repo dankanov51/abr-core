@@ -48,6 +48,10 @@ class Order:
     paths: list[str]
     excludes: list[str]
     folder: Path
+    # full, incremental or differential for a job that is not in full mode; empty for one that is
+    mode: str = ""
+    base_size: int = 0
+    base_sha256: str = ""
     state: str = QUEUED
     handed_over: int = 0
     next_index: int = 0
@@ -63,22 +67,46 @@ class Order:
     def archive(self) -> Path:
         return self.folder / "archive.tar"
 
+    @property
+    def base(self) -> Path:
+        """The index of the backup that this one builds on, as the agent fetches it."""
+        return self.folder / "base.index"
+
     def as_order(self) -> dict[str, Any]:
-        """The order as the agent reads it in the answer to its report."""
-        return {
+        """The order as the agent reads it in the answer to its report.
+
+        With a mode the agent ends its archive with the list of changes (chain.CHANGES_MEMBER); with a base it
+        fetches that index and sends only what changed since. Agents before 1.3.0 know neither and send everything."""
+        order: dict[str, Any] = {
             "id": self.id,
             "type": ORDER_TYPE,
             "paths": list(self.paths),
             "excludes": list(self.excludes),
             "part_bytes": PART_BYTES,
         }
+        if self.mode:
+            order["mode"] = self.mode
+        if self.base_sha256:
+            order["base"] = {"size": self.base_size, "sha256": self.base_sha256}
+        return order
 
 
 _CHANGED = threading.Condition()
 _ORDERS: dict[str, Order] = {}
 
 
-def open_order(*, agent_id: str, job_id: str, task_id: str, paths: list[str], excludes: list[str]) -> Order:
+def open_order(
+    *,
+    agent_id: str,
+    job_id: str,
+    task_id: str,
+    paths: list[str],
+    excludes: list[str],
+    mode: str = "",
+    base_index: tuple[Path, int, str] | None = None,
+) -> Order:
+    """Open an order for an agent; base_index is the index of the backup that an incremental or differential builds on:
+    the unpacked file, which the order takes over, its size and its SHA-256."""
     folder = Path(tempfile.mkdtemp(prefix="abr-file-backup-"))
     order = Order(
         id=str(uuid4()),
@@ -88,8 +116,12 @@ def open_order(*, agent_id: str, job_id: str, task_id: str, paths: list[str], ex
         paths=list(paths),
         excludes=list(excludes),
         folder=folder,
+        mode=mode,
     )
     order.archive.touch()
+    if base_index is not None:
+        unpacked, order.base_size, order.base_sha256 = base_index
+        shutil.move(unpacked, order.base)
     with _CHANGED:
         _ORDERS[order.id] = order
         _CHANGED.notify_all()
@@ -173,6 +205,20 @@ def receive_part(agent_id: str, order_id: str, index: int, data: bytes) -> dict[
         return {"received_bytes": order.received_bytes, "next_index": order.next_index}
 
 
+def read_base(agent_id: str, order_id: str, offset: int) -> bytes:
+    """Up to PART_BYTES, from offset, of the index of the backup that the order builds on."""
+    with _CHANGED:
+        order = _agent_order(agent_id, order_id)
+        if not order.base_sha256:
+            raise api_error(404, "order_without_base", "This order builds on no earlier backup.", id=order_id)
+        if offset < 0 or offset > order.base_size:
+            raise api_error(416, "invalid_offset", f"offset is from 0 to {order.base_size}.")
+        order.last_activity = time.monotonic()
+        with order.base.open("rb") as index:
+            index.seek(offset)
+            return index.read(PART_BYTES)
+
+
 def _skipped(value: Any) -> list[dict[str, str]]:
     found = []
     for entry in value if isinstance(value, list) else []:
@@ -202,6 +248,10 @@ def finish(agent_id: str, order_id: str, report: dict[str, Any]) -> dict[str, An
             "bytes": _count(report.get("bytes")),
             "skipped_count": _count(report.get("skipped_count")),
             "skipped": _skipped(report.get("skipped")),
+            # Whether the archive holds only what changed since the order's base, and what the agent left out for it
+            "used_base": report.get("used_base") is True and bool(order.base_sha256),
+            "unchanged": _count(report.get("unchanged")),
+            "removed": _count(report.get("removed")),
             "archive_bytes": _count(report.get("archive_bytes")),
             "archive_sha256": str(report.get("archive_sha256") or "").lower(),
         }

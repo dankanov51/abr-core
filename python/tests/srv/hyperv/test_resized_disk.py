@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import unittest
 
-from python.srv.plugins.hyperv.hyperv_backup import _change_ids
+from python.srv.plugins.hyperv.hyperv_backup import _change_ids, _recorded_disks
 
 GIB = 1 << 30
 
@@ -53,6 +53,12 @@ class ResizedDiskTests(unittest.TestCase):
         found, missing, resized = _change_ids([_disk("SCSI0:0", 1, GIB)], _parent((1, "", GIB)))
 
         self.assertEqual((found, missing, resized), ({}, ["SCSI0:0"], []))
+
+    def test_an_added_disk_is_told_from_one_without_change_tracking(self) -> None:
+        disks = [_disk("SCSI0:0", 1, GIB), _disk("SCSI0:1", 2, GIB)]
+
+        self.assertTrue(_recorded_disks(disks, _parent((1, "rct-1", GIB), (2, "", GIB)), ["SCSI0:1"]))
+        self.assertFalse(_recorded_disks(disks, _parent((1, "rct-1", GIB)), ["SCSI0:1"]))
 
 
 if __name__ == "__main__":

@@ -75,6 +75,7 @@ def normalize_backup_point(record: dict[str, Any]) -> dict[str, Any]:
     point["gfs_marks"] = point.get("gfs_marks") if isinstance(point.get("gfs_marks"), dict) else {"weekly": False, "monthly": False, "yearly": False}
     point["gfs_protected"] = bool(point.get("gfs_protected") or any(bool(value) for value in point["gfs_marks"].values()))
     point["parent_point_id"] = point.get("parent_point_id")
+    point["differential"] = bool(point.get("differential")) and not full_backup
     point["segment_id"] = str(point.get("segment_id") or (point["id"] if point["full_backup"] else ""))
     point["chain_id"] = str(point.get("chain_id") or _chain_id_for_point(job_id or None, vm_id or None, repository_id or None))
     point["artifact"] = point.get("artifact") if isinstance(point.get("artifact"), dict) else {}
@@ -107,6 +108,41 @@ def _latest_successful_point(job_id: str, vm_id: str, repository_id: str | None)
         if str(point.get("status") or "") in {"available", "completed", "healthy"}
     ]
     return points[-1] if points else None
+
+
+def chain_base(point: dict[str, Any]) -> dict[str, Any] | None:
+    """The full backup a restore point builds on, itself when it is one; None when a point between them is gone."""
+    seen: set[str] = set()
+    current: Any = point
+    while isinstance(current, dict):
+        point_id = str(current.get("id") or "")
+        if point_id in seen or str(current.get("status") or "available") in POINTS_LEAVING:
+            return None
+        seen.add(point_id)
+        record = normalize_backup_point(current)
+        if record["full_backup"]:
+            return record
+        current = BACKUPS.get(str(current.get("parent_point_id") or ""))
+    return None
+
+
+def needed_points(points: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The points of a segment, oldest first, that make up its newest one.
+
+    A differential holds every change since the full, so the points between them add nothing. A segment without one,
+    or whose parents do not lead back to its first point, is answered whole, which reads the same data.
+    """
+    if len(points) < 3 or not any(point.get("differential") for point in points):
+        return points
+    by_id = {str(point.get("id") or ""): point for point in points}
+    needed: set[str] = set()
+    current: dict[str, Any] | None = points[-1]
+    while current is not None and str(current.get("id") or "") not in needed:
+        needed.add(str(current.get("id") or ""))
+        current = by_id.get(str(current.get("parent_point_id") or ""))
+    if str(points[0].get("id") or "") not in needed:
+        return points
+    return [point for point in points if str(point.get("id") or "") in needed]
 
 
 def _encryption_differs_from_point(job: dict[str, Any], point: dict[str, Any]) -> bool:
@@ -395,7 +431,9 @@ def _restore_point_size_bytes(point: dict[str, Any]) -> int | None:
 
 
 def _restore_point_type(point: dict[str, Any]) -> str:
-    return "full" if bool(point.get("full_backup")) or str(point.get("execution_type") or "") != "Incremental" else "incremental"
+    if bool(point.get("full_backup")) or str(point.get("execution_type") or "") != "Incremental":
+        return "full"
+    return "differential" if point.get("differential") else "incremental"
 
 
 def restore_point_to_dto(point: dict[str, Any]) -> dict[str, Any]:

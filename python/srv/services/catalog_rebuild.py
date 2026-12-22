@@ -272,7 +272,7 @@ def manifest_execution_type(manifest: dict[str, Any]) -> str:
         return "SyntheticFull"
     if (
         lowered == "incremental"
-        or str(manifest.get("backup_mode") or "").lower() == "incremental"
+        or str(manifest.get("backup_mode") or "").lower() in {"incremental", "differential"}
         or manifest.get("incremental")
     ):
         return "Incremental"
@@ -374,7 +374,7 @@ def point_from_manifest(
     record: dict[str, Any] = {
         "id": point_id,
         "status": "available",
-        "backup_mode": "incremental" if incremental else "full",
+        "backup_mode": ("differential" if manifest.get("differential") else "incremental") if incremental else "full",
         "size_bytes": size_bytes,
         "logical_size_bytes": resolve_logical_size_bytes(manifest),
         "compression_ratio": resolve_compression_ratio(manifest),
@@ -386,6 +386,7 @@ def point_from_manifest(
         "execution_type": execution_type,
         "execution_reason": reason or ("StandardIncremental" if incremental else "FirstRun"),
         "full_backup": not incremental,
+        "differential": incremental and bool(manifest.get("differential")),
         "parent_point_id": parent["id"] if parent else None,
         "segment_id": (parent.get("segment_id") or parent["id"]) if parent else point_id,
         "hypervisor_kind": point_details.hypervisor_kind(manifest) or None,

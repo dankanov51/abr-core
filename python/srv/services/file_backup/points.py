@@ -4,7 +4,7 @@
 """The stored backups of a Windows machine, as restore points of its files.
 
 Every archive a file-backup job keeps in its repository is one point: its ID is files:<repository ID>:<name>, the name
-being <job ID>_<time> as the job stored it. A point opens in a file-level restore session (browse.py), and its files
+being <job ID>_<time> as the job stored it, with the backup it builds on for an incremental or differential (chain.py). A point opens in a file-level restore session (browse.py), and its files
 go back to the machine through the agent (restores.py).
 """
 
@@ -21,6 +21,7 @@ from typing import Any, Iterator
 from python.srv.core.storage_tool import StorageToolError, file_backup_folder, load_metadata_to_file
 from python.srv.services.api_errors import api_error
 
+from . import chain
 from . import job as file_backup_job
 from .job_settings import is_file_backup_job, settings_of
 
@@ -28,6 +29,7 @@ POINT_PREFIX = "files:"
 # The time to fetch an archive from an S3 repository: a quarter of an hour, and a minute more for each 1 GiB
 LOAD_TIMEOUT_SECONDS = 900
 LOAD_SECONDS_PER_GIB = 60
+LAYER_TIMEOUT_SECONDS = 24 * 3600
 
 
 def is_point_id(value: Any) -> bool:
@@ -54,6 +56,13 @@ class FilePoint:
     repository: dict[str, Any]
     agent_id: str
     agent_name: str
+    # False when a backup that this one builds on is known to be gone
+    restorable: bool = True
+
+    @property
+    def type(self) -> str:
+        entry = chain.parse(self.name)
+        return entry.kind if entry is not None else chain.FULL
 
     @property
     def job_id(self) -> str:
@@ -78,6 +87,8 @@ class FilePoint:
         return {
             "id": self.id,
             "name": self.name,
+            "type": self.type,
+            "restorable": self.restorable,
             "created_at": self.created_at,
             "size_bytes": self.size_bytes(),
             "agent_id": self.agent_id,
@@ -125,7 +136,10 @@ def points_of_agent(agent_id: str) -> tuple[list[FilePoint], list[str]]:
             continue
         name = _agent_name(agent_id, settings)
         found.extend(
-            FilePoint(point_id(str(repository.get("id")), entry), entry, job, repository, agent_id, name)
+            FilePoint(
+                point_id(str(repository.get("id")), entry), entry, job, repository, agent_id, name,
+                restorable=chain.layers(entry, names) is not None,
+            )
             for entry in names
         )
     found.sort(key=lambda point: point.created_at or "", reverse=True)
@@ -152,34 +166,59 @@ def resolve_point(value: Any) -> FilePoint:
     return FilePoint(text, name, job, repository, agent_id, _agent_name(agent_id, settings_of(job)))
 
 
+def _layer_names(point: FilePoint) -> list[str]:
+    """The backups that make up the point, its full first and itself last."""
+    if point.type == chain.FULL:
+        return [point.name]
+    try:
+        names = chain.layers(point.name, file_backup_job.stored_names(point.repository, point.job_id))
+    except (StorageToolError, OSError) as exc:
+        raise api_error(502, "restore_point_unreadable",
+                        f"The backups of repository {point.repository.get('name')} cannot be listed: {exc}",
+                        restore_point_id=point.id) from None
+    if names is None:
+        raise api_error(409, "restore_point_incomplete",
+                        f"A backup that restore point {point.id} builds on is no longer in repository "
+                        f"{point.repository.get('name')}, so its files cannot be restored", restore_point_id=point.id)
+    return names
+
+
 @contextlib.contextmanager
-def archive_file(point: FilePoint) -> Iterator[Path]:
-    """The point's archive as a file of the server's: the repository's own file, or a copy fetched from S3 that goes
-    when the block ends. Raises api errors when it is gone or cannot be read."""
+def archive_files(point: FilePoint) -> Iterator[list[Path]]:
+    """The archives that make up the point, its full first and its own last, as files of the server's: the repository's
+    own files, or copies fetched from S3 that go when the block ends. Raises api errors when one is gone or cannot be
+    read."""
     from python.srv.services.share_mount import ensure_share_mounted
 
     if file_backup_job._in_folder(point.repository):
         ensure_share_mounted(point.repository)
-        path = Path(file_backup_folder(point.repository)) / f"{point.name}{file_backup_job.ARCHIVE_SUFFIX}"
-        if not path.is_file():
-            raise api_error(404, "restore_point_not_found",
-                            f"The archive of restore point {point.id} is no longer in repository "
-                            f"{point.repository.get('name')}", restore_point_id=point.id)
-        yield path
+        paths = [Path(file_backup_folder(point.repository)) / f"{name}{file_backup_job.ARCHIVE_SUFFIX}"
+                 for name in _layer_names(point)]
+        for path in paths:
+            if not path.is_file():
+                raise api_error(404, "restore_point_not_found",
+                                f"The archive {path.name} of restore point {point.id} is no longer in repository "
+                                f"{point.repository.get('name')}", restore_point_id=point.id)
+        yield paths
         return
     folder = Path(tempfile.mkdtemp(prefix="abr-file-point-"))
     try:
-        target = folder / f"{point.name}{file_backup_job.ARCHIVE_SUFFIX}"
+        targets = []
         size = point.size_bytes() or 0
-        try:
-            load_metadata_to_file(
-                point.repository, file_backup_folder(point.repository), point.name, target,
-                timeout=LOAD_TIMEOUT_SECONDS + LOAD_SECONDS_PER_GIB * (size // (1024**3)),
-            )
-        except StorageToolError as exc:
-            raise api_error(502, "restore_point_unreadable",
-                            f"The archive of restore point {point.id} could not be read from repository "
-                            f"{point.repository.get('name')}: {exc}", restore_point_id=point.id) from None
-        yield target
+        for name in _layer_names(point):
+            target = folder / f"{name}{file_backup_job.ARCHIVE_SUFFIX}"
+            try:
+                load_metadata_to_file(
+                    point.repository, file_backup_folder(point.repository), name, target,
+                    # The size is known of the last backup alone; an earlier one gets a day
+                    timeout=LOAD_TIMEOUT_SECONDS + LOAD_SECONDS_PER_GIB * (size // (1024**3))
+                    if name == point.name else LAYER_TIMEOUT_SECONDS,
+                )
+            except StorageToolError as exc:
+                raise api_error(502, "restore_point_unreadable",
+                                f"The archive {name} of restore point {point.id} could not be read from repository "
+                                f"{point.repository.get('name')}: {exc}", restore_point_id=point.id) from None
+            targets.append(target)
+        yield targets
     finally:
         shutil.rmtree(folder, ignore_errors=True)

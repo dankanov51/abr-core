@@ -51,7 +51,9 @@ srv.plugins.pve.pve_backup -> srv.plugins.pve.pve
 srv.plugins.pve.pve_backup -> srv.plugins.vcenter.vcenter_backup
 srv.plugins.pve.pve_backup -> srv.services.backup_catalog
 srv.plugins.pve.pve_backup -> srv.services.backup_mode
+srv.plugins.pve.pve_backup -> srv.services.engine.point_records
 srv.plugins.pve.pve_backup -> srv.services.repository_mounts
+srv.plugins.pve.pve_backup -> srv.services.restore_chains
 srv.plugins.pve.pve_backup -> srv.services.session_lock
 srv.plugins.pve.pve_backup -> srv.services.session_manifests
 srv.plugins.pve.pve_restore -> srv.core.mongo_db_wrapper
@@ -234,6 +236,7 @@ srv.services.engine.inventory_tree -> srv.services.inventory_management
 srv.services.engine.job_records -> srv.core.mongo_db_wrapper
 srv.services.engine.job_records -> srv.plugins.vcenter.disk_transport
 srv.services.engine.job_records -> srv.plugins.vcenter.vcenter_backup
+srv.services.engine.job_records -> srv.services.backup_mode
 srv.services.engine.job_records -> srv.services.config_backups
 srv.services.engine.job_records -> srv.services.engine.common
 srv.services.engine.job_records -> srv.services.engine.constants
@@ -257,12 +260,14 @@ srv.services.engine.job_start -> srv.services.engine.session_records
 srv.services.engine.job_start -> srv.services.file_backup.job
 srv.services.engine.job_start -> srv.services.inventory_backup.job
 srv.services.engine.job_start -> srv.services.inventory_management
+srv.services.engine.job_start -> srv.services.reference_points
 srv.services.engine.job_start -> srv.services.session_manifests
 srv.services.engine.job_start -> srv.services.synthetic_full
 srv.services.engine.job_views -> srv.core.mongo_db_wrapper
 srv.services.engine.job_views -> srv.plugins.vcenter.disk_transport
 srv.services.engine.job_views -> srv.plugins.vcenter.vcenter_backup
 srv.services.engine.job_views -> srv.services.backup_copy
+srv.services.engine.job_views -> srv.services.backup_mode
 srv.services.engine.job_views -> srv.services.backup_retries
 srv.services.engine.job_views -> srv.services.config_backups
 srv.services.engine.job_views -> srv.services.engine.common
@@ -302,6 +307,7 @@ srv.services.engine.replica_changes -> srv.plugins.vcenter.vcenter_backup
 srv.services.engine.replica_changes -> srv.plugins.vcenter.vcenter_replica
 srv.services.engine.replica_changes -> srv.plugins.vcenter.vcenter_restore
 srv.services.engine.replica_changes -> srv.services.engine.encryption_keys
+srv.services.engine.replica_changes -> srv.services.engine.point_records
 srv.services.engine.replica_changes -> srv.services.engine.point_storage
 srv.services.engine.replica_changes -> srv.services.engine.replica_leftovers
 srv.services.engine.replica_changes -> srv.services.engine.replication_session
@@ -442,6 +448,11 @@ srv.services.notification_service -> srv.services.chat_channels
 srv.services.notification_service -> srv.services.email_channel
 srv.services.point_details -> srv.plugins.pve.pve
 srv.services.rbac -> srv.core.mongo_db_wrapper
+srv.services.reference_points -> srv.core.mongo_db_wrapper
+srv.services.reference_points -> srv.plugins
+srv.services.reference_points -> srv.services.backup_catalog
+srv.services.reference_points -> srv.services.backup_mode
+srv.services.reference_points -> srv.services.engine.session_records
 srv.services.repository_catalog -> srv.services.catalog_rebuild
 srv.services.repository_catalog -> srv.services.engine.chain_import
 srv.services.repository_mounts -> srv.core.mongo_db_wrapper
@@ -452,6 +463,10 @@ srv.services.repository_shares -> srv.core.mongo_db_wrapper
 srv.services.repository_shares -> srv.services.engine.inventory_tree
 srv.services.repository_shares -> srv.services.engine.repository_records
 srv.services.repository_shares -> srv.services.session_lock
+srv.services.restore_chains -> srv.core.mongo_db_wrapper
+srv.services.restore_chains -> srv.services.session_manifests
+srv.services.restore_chains -> srv.services.share_mount
+srv.services.restore_chains -> srv.services.synthetic_full
 srv.services.role_service -> srv.core.mongo_db_wrapper
 srv.services.role_service -> srv.services.rbac
 srv.services.server_identity -> srv.core.mongo_db_wrapper

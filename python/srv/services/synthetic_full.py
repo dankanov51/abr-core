@@ -97,7 +97,7 @@ def resolve_source_chain(job_id: str, vm_id: str, repository_id: str | None) -> 
 
     points = point_records._points_for_job_vm_repo(job_id, vm_id, repository_id)
     segments = point_records._segment_points(points)
-    return list(segments[-1]) if segments else []
+    return list(point_records.needed_points(segments[-1])) if segments else []
 
 
 def validate_chain(points: list[dict[str, Any]]) -> None:
