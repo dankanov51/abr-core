@@ -14,6 +14,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- SMB repositories that the server mounts itself (added without a path) work when the server runs as root from its
+  source tree: without the systemd socket of the mounts broker it starts the broker for each request itself.
+  `scripts/check_deps.sh` installs `cifs-utils`, and a missing `mount.cifs` is named with the package to install.
 - Group backups: a backup job (`POST /api/v1/jobs`, `PATCH /api/v1/jobs/{id}`) takes Windows machines with the backup
   agent beside its VMs (`file_backup` with `agent_ids`, `paths`, `excludes`, `keep`, `full_every_days`), and a
   file-backup job takes any number of machines (`agent_ids`). A run has a session for each machine, and each machine has

@@ -283,6 +283,10 @@ def _mount_cifs(system: System, source: str, point: Path, options: str, password
             timeout=COMMAND_TIMEOUT_SECONDS,
             check=False,
         )
+    except FileNotFoundError as exc:
+        raise BrokerError(
+            FAILED, "mount.cifs is not installed on this server; install the package cifs-utils (apt install cifs-utils)"
+        ) from exc
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise BrokerError(FAILED, f"mount.cifs could not mount {source}: {exc}") from exc
     finally:
