@@ -1,15 +1,24 @@
-# Builds the server package on Debian 13. A tag like v26.12.1 also publishes it as a release, which
-# https://github.com/<owner>/abr-core/releases/latest/download/install.sh installs. Started by hand, the workflow
-# builds the same package and only keeps it with the run.
+# Builds the server package on Debian 13 and publishes it as a release, which
+# https://github.com/<owner>/abr-core/releases/latest/download/install.sh installs. It is started by hand with a
+# version like 26.12.1, or by a tag like v26.12.1. Started without a version, it only keeps the package with the run.
 name: Release
 
 on:
   push:
     tags: ["v[0-9]*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish, like 26.12.1 (empty: build only)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
+
+# The version to publish, empty for a build alone
+env:
+  RELEASE: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
 
 jobs:
   package:
@@ -20,6 +29,9 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Check the version
+        run: |
+          [[ -z "$RELEASE" || "$RELEASE" =~ ^v?[0-9]+(\.[0-9]+){1,3}$ ]] || { echo "'$RELEASE' is no version like 26.12.1"; exit 1; }
       # Before the checkouts, which need git for the history and the submodules
       - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
       - uses: actions/checkout@v7
@@ -55,7 +67,7 @@ jobs:
       - name: Build the package
         run: |
           mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then export VERSION="${GITHUB_REF_NAME#v}"; fi
+          if [[ -n "$RELEASE" ]]; then export VERSION="${RELEASE#v}"; fi
           abr-core/packaging/build-package.sh
       - uses: actions/upload-artifact@v7
         with:
@@ -64,7 +76,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || inputs.version != ''
     needs: package
     runs-on: ubuntu-latest
     permissions:
@@ -78,8 +90,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "SYS-PROTECT ${GITHUB_REF_NAME#v}" \
+          version="${RELEASE#v}"
+          # Makes the tag too, when the workflow was started by hand.
+          gh release create "v$version" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "SYS-PROTECT $version" \
             --notes "Install or update on Debian 13, as root:
 
           \`\`\`
