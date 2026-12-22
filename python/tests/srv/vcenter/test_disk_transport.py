@@ -91,6 +91,24 @@ class TransportAvailabilityTests(unittest.TestCase):
         problem = disk_transport.transport_problem("vddk", tool)
         self.assertIn("the VMware VDDK is not installed", problem)
         self.assertIn("use the vSphere SOAP transport", problem)
+        self.assertIn("scripts/install_librevddk.sh", problem)
+        self.assertIn(str(self.root / "tools" / "librevddk" / "lib64" / "libvixDiskLib.so"), problem)
+
+    def test_a_tool_built_without_the_vddk_is_named_whichever_library_there_is(self) -> None:
+        tool = _launcher(self.root, with_vddk=True, takes_library_file=True)
+        library = str(_shared_library(self.root / "own" / "libvixDiskLib.so", {"VixDiskLib_InitEx": True}))
+        help_line = "echo \"--api API  'vddk' or 'soap', how the disk is reached (default: {})\"\n"
+        tool.chmod(0o755)
+        for default, refused in (("soap", True), ("vddk", False)):
+            tool.write_text('#!/bin/sh\n: "${ABR_VMDK_TOOL_VDDK_LIB:-}"\n' + help_line.format(default) + f"# {default * 2}{refused}\n")
+            for name in (None, library):
+                with self.subTest(default=default, library=name):
+                    problem = disk_transport.transport_problem("vddk", tool, library=name)
+                    if refused:
+                        self.assertIn("is built without the VDDK", problem)
+                    else:
+                        self.assertIsNone(problem)
+            self.assertIsNone(disk_transport.transport_problem("soap", tool))
 
     def test_a_configured_vddk_folder_without_the_vddk_stops_both_transports_and_says_so(self) -> None:
         tool = _launcher(self.root, with_vddk=True)
