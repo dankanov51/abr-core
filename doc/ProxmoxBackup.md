@@ -262,7 +262,7 @@ one disk can be backed up in full within an incremental session:
 - a vzdump run whose end the backup server did not see, because its session lost the task (see below), may have moved
   the bitmaps on: the next backup of the VM asks PVE how it ended, and one that ended OK, still runs or is gone from the
   node's task history makes that backup a full, with a warning that names the run. So does a successful vzdump run of
-  the VM by an SYS-PROTECT token that this server did not start, such as another backup server's;
+  the VM by a SYS-PROTECT token that this server did not start, such as another backup server's;
 - a disk added or resized since the previous backup starts a new bitmap.
 
 Each disk's chain starts at its own newest full backup, so a synthetic full merges each disk from there, and a restore
@@ -313,7 +313,7 @@ and the token that `abr inventory edit --password` replaces 401 until the setup 
 session then takes. Past that the session fails while the task may still run. A backup asks the provider to end its
 run and records the run's end as unknown, which the next backup of the VM checks before it uses the bitmaps. A restore
 asks PVE how its task stands: it leaves the VM to a task that still runs or ended OK and names the task, and removes a
-new VM only when its task failed. A backup does not start while an SYS-PROTECT vzdump run of the same VM still runs on its
+new VM only when its task failed. A backup does not start while a SYS-PROTECT vzdump run of the same VM still runs on its
 node, since that run's files have the names its own would get: it fails and names the task, and the job's retries back
 the VM up later.
 

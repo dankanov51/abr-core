@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright © 2026 Norvitex OÜ (AltaStor.com)
 
-"""A Proxmox VE cluster, or a single PVE node, as an SYS-PROTECT inventory.
+"""A Proxmox VE cluster, or a single PVE node, as a SYS-PROTECT inventory.
 
 abr-core reaches the cluster in two ways, both set up once from the root password (see setup.py):
 

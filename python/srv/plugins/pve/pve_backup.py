@@ -400,7 +400,7 @@ def unseen_runs(
     """vzdump runs of the VM since the run its chain rests on that may have moved its bitmaps on unknown to this server.
 
     These are the runs it recorded without seeing them end, as when following the task failed, that ended OK, still
-    run, or are no longer in PVE's history; and successful runs of an SYS-PROTECT token that it never recorded, of
+    run, or are no longer in PVE's history; and successful runs of a SYS-PROTECT token that it never recorded, of
     token_user alone when given, as for a server whose storage, and so whose bitmaps, are its own. Each is named by its
     UPID and how it stands. A chain whose own run was not recorded has nothing to compare with.
     """
@@ -459,7 +459,7 @@ def unseen_runs(
 
 
 def running_vzdump(api: Any, node: str, vmid: str, token_user: str = "") -> str:
-    """An SYS-PROTECT vzdump task of the VM that runs on the node, of token_user alone when given: one a session lost, or
+    """A SYS-PROTECT vzdump task of the VM that runs on the node, of token_user alone when given: one a session lost, or
     on the shared storage another backup server's. Its run files have the names a new run's would get."""
     for entry in api.tasks(node, vmid=vmid, typefilter="vzdump", source="active"):
         try:
