@@ -204,7 +204,7 @@ def _snapshot(vm: Any, name: str) -> Any:
 def create_snapshot(node: VCenterNode, state: dict[str, Any], name: str, timeout_seconds: int) -> dict[str, Any]:
     vm = _vm(node, state)
     if _snapshot(vm, name) is None:
-        node._wait_for_task(vm.CreateSnapshot_Task(name=name, description="AltaStor replica update", memory=False, quiesce=False), limit_seconds=timeout_seconds)
+        node._wait_for_task(vm.CreateSnapshot_Task(name=name, description="SYS-PROTECT replica update", memory=False, quiesce=False), limit_seconds=timeout_seconds)
     created = find_replica(node, state["vm_id"])
     if created is None or _snapshot(_vm(node, state), name) is None:
         raise VCenterReplicaError(f"The snapshot {name} of {state['name']} was not created")

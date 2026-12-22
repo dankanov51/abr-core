@@ -58,7 +58,7 @@ class InventoryCommands:
                 "A Hyper-V inventory speaks WinRM over HTTPS (port 5986) unless --protocol http "
                 "(port 5985) is given; --port overrides the port, not the protocol.\n\n"
                 "A Proxmox VE inventory is the cluster of the node at --address. Root's password is used once, over "
-                "SSH, to set the cluster up: AltaStor installs its own SSH key, creates the PVE user abr@pve with an API "
+                "SSH, to set the cluster up: SYS-PROTECT installs its own SSH key, creates the PVE user abr@pve with an API "
                 "token, installs the abr-pve-backup package on every node and adds this server's backup storage, abr-<id>. The password is "
                 "not kept; inventory edit --password sets the cluster up again."
             ),

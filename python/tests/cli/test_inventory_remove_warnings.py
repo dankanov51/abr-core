@@ -13,8 +13,8 @@ from python.cli.parsing.parser_builder import AltaStorParserBuilder
 
 INVENTORY_ID = "6f8c47df-8896-45ea-8867-59d6777da95f"
 LEFT = (
-    "Could not remove AltaStor's API token and SSH key from the Proxmox VE cluster (pve-1: root@192.0.2.11:22 refused "
-    "AltaStor's SSH key: Authentication failed). Remove the token abr@pve!altastor-6f8c47df8896 and the root SSH key "
+    "Could not remove SYS-PROTECT's API token and SSH key from the Proxmox VE cluster (pve-1: root@192.0.2.11:22 refused "
+    "SYS-PROTECT's SSH key: Authentication failed). Remove the token abr@pve!altastor-6f8c47df8896 and the root SSH key "
     f"marked {INVENTORY_ID} by hand"
 )
 

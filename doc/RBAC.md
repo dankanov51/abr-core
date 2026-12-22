@@ -1,6 +1,6 @@
 # Roles, permissions and the audit log
 
-Every user of AltaStor Backup & Replication holds exactly one role, and a role
+Every user of SYS-PROTECT Backup & Replication holds exactly one role, and a role
 decides which product functions the user may run. The server checks the role
 before a function runs, for every interface: the Web UI, the `abr` CLI,
 `--output json` automation and direct API calls. Every command, and every user

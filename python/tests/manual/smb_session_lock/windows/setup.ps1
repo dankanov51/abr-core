@@ -16,7 +16,7 @@ foreach ($account in $accounts) {
         Set-LocalUser -Name $account.Name -Password $secret
     } else {
         New-LocalUser -Name $account.Name -Password $secret -PasswordNeverExpires -AccountNeverExpires `
-            -Description 'AltaStor locked session check, removed after it' | Out-Null
+            -Description 'SYS-PROTECT locked session check, removed after it' | Out-Null
     }
 }
 New-Item -ItemType Directory -Path $Folder -Force | Out-Null

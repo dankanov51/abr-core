@@ -208,7 +208,7 @@ def _error_code(exc: BaseException | None) -> int:
 
 def _config_text(realms: dict[str, list[str]]) -> str:
     lines = [
-        "# Written by AltaStor Backup & Replication from what its Hyper-V hosts said of their domains.",
+        "# Written by SYS-PROTECT Backup & Replication from what its Hyper-V hosts said of their domains.",
         f"# It is written again when that changes: put settings of your own into {SYSTEM_CONFIG}, which wins.",
         "[libdefaults]",
         "    rdns = false",

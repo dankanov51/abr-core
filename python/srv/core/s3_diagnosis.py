@@ -136,7 +136,7 @@ def describe_probe_failure(config: dict[str, Any], error: Any) -> S3Failure:
     where = f"under the prefix '{prefix}'" if prefix else "at the top of the bucket"
     return S3Failure(
         DELETE_PERMISSION,
-        f"The access key '{key}' may write to S3 bucket '{bucket}' but not delete from it: {detail}. AltaStor deletes "
+        f"The access key '{key}' may write to S3 bucket '{bucket}' but not delete from it: {detail}. SYS-PROTECT deletes "
         "backups when their retention ends, so the key needs permission to delete objects (s3:DeleteObject). The "
         f"test backup {getattr(error, 'backup_name', '')} stays {where}; delete it with a key that may.",
     )

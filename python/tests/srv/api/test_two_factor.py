@@ -88,7 +88,7 @@ class SecretAndProvisioningTests(_TwoFactorCase):
         setup = self._start()
         parsed = pyotp.parse_uri(setup["otpauth_uri"])
         self.assertEqual(parsed.secret, setup["secret"])
-        self.assertEqual((parsed.name, parsed.issuer), ("admin", "AltaStor Backup"))
+        self.assertEqual((parsed.name, parsed.issuer), ("admin", "SYS-PROTECT Backup"))
         # SHA-1, 6 digits, 30 seconds: what Google and Microsoft Authenticator
         # both read reliably. The URI then names none of them.
         self.assertEqual((parsed.digits, parsed.interval, parsed.digest().name), (6, 30, "sha1"))

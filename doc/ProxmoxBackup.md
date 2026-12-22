@@ -1,23 +1,23 @@
 # Proxmox VE backup and recovery
 
-How AltaStor backs up and restores Proxmox VE virtual machines, what it needs from the PVE side, and what to expect when
+How SYS-PROTECT backs up and restores Proxmox VE virtual machines, what it needs from the PVE side, and what to expect when
 something goes wrong. Proxmox VE 9 is supported; containers are not.
 
 ## The data mover runs on the nodes
 
-PVE backs up and restores VMs itself, through the backup provider API of `vzdump` and `qmrestore`. AltaStor plugs into
+PVE backs up and restores VMs itself, through the backup provider API of `vzdump` and `qmrestore`. SYS-PROTECT plugs into
 it with the **abr-pve-backup** package (the `abr-pve-backup` repository), which every node of the cluster carries:
 
-- the AltaStor backup provider, a Perl module PVE loads for a storage of type `abr`;
+- the SYS-PROTECT backup provider, a Perl module PVE loads for a storage of type `abr`;
 - `abr-nbd-tool`, which reads a disk from QEMU's NBD export and writes it to the repository as an `.abr` backup, full
   or incremental from the disk's dirty bitmap;
 - `nbdkit-abr-plugin`, which serves a disk's chain of backups to PVE during a restore, through a kernel NBD device.
 
 The backup server never touches the disks. It starts each backup and restore as a PVE task through the PVE API, with
 an API token of its own, and hands the provider what the task needs in a run file it writes to `/run/abr` on the node
-through AltaStor's node helper over SSH: the repository and the backups to write or read. The secrets never go into a
+through SYS-PROTECT's node helper over SSH: the repository and the backups to write or read. The secrets never go into a
 file: the helper keeps them in memory and hands them once to the task, see [The node helper](#the-node-helper). The
-provider runs only tasks the backup server started: a backup or restore on AltaStor's storage started from the PVE
+provider runs only tasks the backup server started: a backup or restore on SYS-PROTECT's storage started from the PVE
 web interface, a PVE backup job or the shell is refused.
 
 **A storage per backup server.** Each backup server has a storage of its own in PVE, `abr-<id>`, after the 12 characters
@@ -36,7 +36,7 @@ The appliance carries its own copy of the package and installs it with `apt` on 
 older one, when the cluster is set up and before each backup or restore on a node, so its dependencies come from the
 node's Debian repositories. `ALTASTOR_PVE_PACKAGE_PATH` names the package; unset, the server takes the newest
 `abr-pve-backup_<version>_<arch>.deb` in `tools/abr-pve-backup/` whose `<arch>` is the node's Debian architecture, as
-the node helper reports it, so packages of several architectures can lie side by side there. AltaStor builds the
+the node helper reports it, so packages of several architectures can lie side by side there. SYS-PROTECT builds the
 package for amd64 only so far. A node of an architecture the appliance has no package for keeps a package installed
 on it by hand, and is refused without one. With no package on the appliance, each node must have it installed already.
 
@@ -45,7 +45,7 @@ on it by hand, and is refused without one. With no package on the appliance, eac
 | From | What | Why |
 | --- | --- | --- |
 | Every node | PVE 9, the PVE API on TCP 8006 and SSH on TCP 22 from the backup server | Inventory and tasks through the API; run files, secrets, package installs and the one-time setup over SSH, through the node helper |
-| The cluster | Root's password, once, when the inventory is added or set up again | The setup creates AltaStor's own credentials; the password is not kept |
+| The cluster | Root's password, once, when the inventory is added or set up again | The setup creates SYS-PROTECT's own credentials; the password is not kept |
 | Every node | Its Debian repositories, or a mirror | `apt` installs the package's dependencies: nbdkit, nbd-client, cifs-utils, libnbd0 |
 | The repository | **S3** with an access key of its own, or an **SMB** repository, reachable from every node and from the backup server; a local repository the appliance shares over SMB works too | The nodes write and read the backups; the backup server keeps manifests, merges chains and applies retention. Both reach the same storage |
 | The VM | A storage for VM disks on its node | vzdump keeps its fleecing images there while a backup runs |
@@ -68,7 +68,7 @@ An inventory is the cluster of the node at `--address`, or that node alone when 
 added once: adding it again under another name, or adding one of its nodes, is refused. The setup runs over SSH with
 root's password, on the node given, and:
 
-1. writes AltaStor's node helper to `/etc/pve/priv/abr-node-helper`, from the package, and installs AltaStor's own SSH
+1. writes SYS-PROTECT's node helper to `/etc/pve/priv/abr-node-helper`, from the package, and installs SYS-PROTECT's own SSH
    key for root in `/etc/pve/priv/authorized_keys`, which PVE shares with every node, as
    `from="<backup server address>",restrict,command="/usr/bin/perl -T /etc/pve/priv/abr-node-helper"` and marked
    `altastor-inventory:<inventory id>`: the key runs the helper and nothing else;
@@ -90,7 +90,7 @@ before shows no pools until its next setup. `VM.Config.Disk` lets a rescan read 
 which PVE lists only to it; an inventory set up before shows them without a size until its next setup. A rescan also
 reads each node's CPU model.
 The setup can run again: `abr inventory edit --password` sets the cluster up anew with the same key, and says what it
-changed. A first setup that fails takes back what it made on the cluster, and left nothing of AltaStor
+changed. A first setup that fails takes back what it made on the cluster, and left nothing of SYS-PROTECT
 there that the cluster did not have before: the API token, the user `abr@pve` and the role `AltaStorBackup` when the
 setup created them, the storage, the package with the dependencies apt brought in for it alone on every node that had no
 package, the SSH key and the node helper. A package that was on a node before, and the user, the role and the helper of
@@ -125,7 +125,7 @@ file system. A node that joined is given the package before its first backup or 
 the node helper is moved onto it by the rescan: its key, which can still run any command, writes the helper and gives
 itself the helper as its forced command.
 
-After listing the VMs the rescan reaches the node helper with AltaStor's key on every node the cluster reports online,
+After listing the VMs the rescan reaches the node helper with SYS-PROTECT's key on every node the cluster reports online,
 as `abr inventory test` does. When a node refuses the key or cannot be reached over SSH, the rescan fails with
 `inventory_rescan_failed`, as for a refused API token, names each such node and its error, and leaves the inventory
 `unavailable` with that reason; for a refused key it says to set the cluster up again with
@@ -133,7 +133,7 @@ as `abr inventory test` does. When a node refuses the key or cannot be reached o
 
 ## The node helper
 
-AltaStor's SSH key runs one program on the nodes, `abr-node-helper` (from the abr-pve-backup package), as the key's
+SYS-PROTECT's SSH key runs one program on the nodes, `abr-node-helper` (from the abr-pve-backup package), as the key's
 forced command: whatever the backup server asks for, sshd runs the helper, which does only what it knows and refuses
 the rest. There is no shell, no SFTP and no forwarding with the key. The helper lives in `/etc/pve/priv`, next to the
 shared `authorized_keys`, so every node has it, also before the package is installed and on nodes that join later.
@@ -178,11 +178,11 @@ the node's architecture, not who built it: whoever holds the backup server's key
 through a crafted package. The key stays limited to the backup server's address.
 
 `abr inventory remove` takes the API token and the SSH key back from the first node that answers. The user, the role,
-the package and the storage stay, for other inventories and appliances; [Removing AltaStor from a
+the package and the storage stay, for other inventories and appliances; [Removing SYS-PROTECT from a
 cluster](#removing-altastor-from-a-cluster) tells how to remove them. When no node answers, the result names what to
 remove by hand in `warnings`, and the CLI prints each as a "Warning:" line on standard error.
 
-## Removing AltaStor from a cluster
+## Removing SYS-PROTECT from a cluster
 
 1. `abr inventory remove --name <inventory>` takes this backup server's storage, API token and SSH key back. The
    inventories of other backup servers keep theirs.
@@ -270,7 +270,7 @@ one disk can be backed up in full within an incremental session:
 - a vzdump run whose end the backup server did not see, because its session lost the task (see below), may have moved
   the bitmaps on: the next backup of the VM asks PVE how it ended, and one that ended OK, still runs or is gone from the
   node's task history makes that backup a full, with a warning that names the run. So does a successful vzdump run of
-  the VM by an AltaStor token that this server did not start, such as another backup server's;
+  the VM by a SYS-PROTECT token that this server did not start, such as another backup server's;
 - a disk added or resized since the previous backup starts a new bitmap.
 
 Each disk's chain starts at its own newest full backup, so a synthetic full merges each disk from there, and a restore
@@ -302,7 +302,7 @@ job whose VMs are spread over several nodes run side by side. Together with Hype
 `BACKUP_WORKER_COUNT` workers free for restores and other tasks. Two backups of the same VM never run at once, and a
 backup copy counts against `MAX_CONCURRENT_BACKUPS`, since its data moves through the backup server.
 
-A stop from AltaStor goes to the provider, which fails the backup at its next step: at once while it reads the disks,
+A stop from SYS-PROTECT goes to the provider, which fails the backup at its next step: at once while it reads the disks,
 and right after the thaw when the guest agent freezes the guest. vzdump's own error path then thaws the guest, removes
 the snapshot access and the fleecing images, and unlocks the VM, and the session ends stopped. A stop of the PVE task
 would not do: PVE sends SIGKILL 5 s after SIGTERM, and vzdump takes the SIGTERM during a freeze for a failed freeze and
@@ -321,7 +321,7 @@ and the token that `abr inventory edit --password` replaces 401 until the setup 
 session then takes. Past that the session fails while the task may still run. A backup asks the provider to end its
 run and records the run's end as unknown, which the next backup of the VM checks before it uses the bitmaps. A restore
 asks PVE how its task stands: it leaves the VM to a task that still runs or ended OK and names the task, and removes a
-new VM only when its task failed. A backup does not start while an AltaStor vzdump run of the same VM still runs on its
+new VM only when its task failed. A backup does not start while a SYS-PROTECT vzdump run of the same VM still runs on its
 node, since that run's files have the names its own would get: it fails and names the task, and the job's retries back
 the VM up later.
 
@@ -396,7 +396,7 @@ each disk, and the bridge and link state of each network adapter.
 Before anything is written the restore checks that the node is in the cluster and online, that it has a free kernel
 NBD device (the package gives each node 64, and a restore holds one while PVE copies a disk), that every target storage
 holds VM disks on that node and is active, and that every mapped bridge exists there. PVE does not list a bridge on
-which AltaStor's user (`abr@pve`) has no `SDN.Use`, so such a bridge is refused naming the right and its ACL path
+which SYS-PROTECT's user (`abr@pve`) has no `SDN.Use`, so such a bridge is refused naming the right and its ACL path
 (`/sdn/zones/localnetwork/<bridge>`), not as a bridge the node lacks; when an inventory scan already missed it, the
 request is refused the same way instead of as a network not in the inventory. The node then opens the repository
 as the restore will, and a repository it cannot reach fails the session before an in-place restore stops the VM or a
@@ -451,7 +451,7 @@ restore limit to its own backups only.
 
 The VM backups do not hold the cluster itself: its storages, users, HA, firewall and SDN settings, the nodes' network
 and the keys that make them a cluster. An inventory-backup job keeps that configuration in the repositories, and after
-a failure AltaStor writes a restore guide from it, for a lost node, a lost cluster, a file changed by mistake or a
+a failure SYS-PROTECT writes a restore guide from it, for a lost node, a lost cluster, a file changed by mistake or a
 damaged cluster database. [InventoryBackup.md](InventoryBackup.md) describes both.
 
 ## SMB repositories
@@ -549,12 +549,12 @@ backed up: not started, since drive-scsi0 failed" (needs abr-pve-backup 1.0.23).
 | `apt could not install abr-pve-backup ..., since another process held dpkg's lock` | Another apt or dpkg command ran on the node for more than 5 minutes, such as an upgrade; the message names it. Run the session again once it has ended |
 | `apt could not install abr-pve-backup ..., since the node's package repositories do not offer what it depends on` | The node's apt sources: nbdkit, nbd-client and cifs-utils come from Debian's main repository |
 | `apt could not install abr-pve-backup` otherwise | The errors of apt and dpkg the message gives |
-| `Node ... is not one AltaStor knows in this cluster` | Run `abr inventory rescan`, which reads the nodes that joined from the cluster |
-| `The TLS certificate of the PVE API ... is not the one AltaStor trusts` | Run `abr inventory rescan`, which reads renewed certificates over SSH |
-| `The PVE API refused AltaStor's API token` | The token was removed or replaced in PVE: set the cluster up again with `abr inventory edit --password` |
+| `Node ... is not one SYS-PROTECT knows in this cluster` | Run `abr inventory rescan`, which reads the nodes that joined from the cluster |
+| `The TLS certificate of the PVE API ... is not the one SYS-PROTECT trusts` | Run `abr inventory rescan`, which reads renewed certificates over SSH |
+| `The PVE API refused SYS-PROTECT's API token` | The token was removed or replaced in PVE: set the cluster up again with `abr inventory edit --password` |
 | `<node> lost the repository share //<server>/<share> while writing scsi0: ...` | The node lost the SMB share while it wrote the backup (network, file server or share gone); the tool's own error follows. Check that the node reaches the file server on TCP 445 and run the backup again |
-| `<node> lost the connection to the S3 storage <endpoint> (bucket <bucket>) while writing scsi0: ...` | The node lost its connection to the S3 endpoint while it wrote the backup (network or S3 service gone); the tool's error follows, without its advice to remove the partial backup by hand, since AltaStor removes what the run wrote. Check that the node reaches the endpoint and run the backup again. A partial backup that AltaStor could not remove is named after the error, with an `aws s3 rm` command for the repository's endpoint, or, under Object Lock, as kept until its retention expires; when the backup server could not reach the storage either, the message says so and gives the same command for once it answers |
-| `... has no AltaStor node helper in /etc/pve/priv/abr-node-helper` | The cluster was set up before the backup server used the helper: run `abr inventory rescan`, or set the cluster up again with `abr inventory edit --password` |
+| `<node> lost the connection to the S3 storage <endpoint> (bucket <bucket>) while writing scsi0: ...` | The node lost its connection to the S3 endpoint while it wrote the backup (network or S3 service gone); the tool's error follows, without its advice to remove the partial backup by hand, since SYS-PROTECT removes what the run wrote. Check that the node reaches the endpoint and run the backup again. A partial backup that SYS-PROTECT could not remove is named after the error, with an `aws s3 rm` command for the repository's endpoint, or, under Object Lock, as kept until its retention expires; when the backup server could not reach the storage either, the message says so and gives the same command for once it answers |
+| `... has no SYS-PROTECT node helper in /etc/pve/priv/abr-node-helper` | The cluster was set up before the backup server used the helper: run `abr inventory rescan`, or set the cluster up again with `abr inventory edit --password` |
 | `The node helper on ... could not keep the secrets of ...` | See `journalctl -t abr-node-helper` on that node; `/run/abr` must be writable, and the run file must be there |
 | `The SSH connection to <address> broke while running ...: the node closed the connection or stopped answering` | The node at that address did not answer over SSH for 15 seconds, or closed the connection: check the node and the network between it and the backup server on TCP 22, then run the session again |
 | `presented SSH host key ..., which is not one of its own host keys` | The node's SSH host key changed outside the cluster's records; check the node, then set the cluster up again |
@@ -570,10 +570,10 @@ backed up: not started, since drive-scsi0 failed" (needs abr-pve-backup 1.0.23).
 | `A VM named ... already exists in Proxmox VE (VM ... on node ...)` | Restore under another name with `--new-name`; the VM named stays as it is |
 | `Storage ... does not hold VM disks on node ...` | Restore to a storage that holds VM disks on that node and is enabled there |
 | `would land on bridge ..., which node ... does not have` | Map the adapter to a bridge of the target node with `--network-map` or `--nic-network`; an in-place restore takes no mapping, so add the bridge to the node or restore the VM as a new VM |
-| `would land on bridge ..., which AltaStor may not use: its Proxmox VE user ... has no SDN.Use on ...` or `Bridge ... is not in inventory ... because AltaStor may not use it` | A PVE ACL takes the bridge away from `abr@pve`: give it `SDN.Use` on that path (for example by removing the ACL entry that restricts it), then rescan the inventory, or map the adapter to another bridge |
+| `would land on bridge ..., which SYS-PROTECT may not use: its Proxmox VE user ... has no SDN.Use on ...` or `Bridge ... is not in inventory ... because SYS-PROTECT may not use it` | A PVE ACL takes the bridge away from `abr@pve`: give it `SDN.Use` on that path (for example by removing the ACL entry that restricts it), then rescan the inventory, or map the adapter to another bridge |
 | `VM ... is not the VM this job backed up: its SMBIOS UUID is ...` | The job's VM was deleted and another created under its VMID; back the new VM up with a job of its own and remove it from this job |
 | `In-place recovery replaces VM ..., which is now named ...` | The VMID belongs to another VM now; restore as a new VM, or rename the VM back if it is the same one |
 | `node ... lost repository ... during the copy: ...`, after `the backup data is whole;` when the check on the appliance found it so | The node lost the repository while PVE copied a disk (network, file server or S3 service gone); the node's own reason is named, and the share, or the bucket with its endpoint or region, when that reason does not name it. Check that the node reaches the file server on TCP 445 or the S3 endpoint, then restore again |
 | `the backup data is damaged: backup ... fails its CRC32C check` | The restore point's backup data is damaged on the repository; run `abr backup verify --id <chain>` to mark the damaged points, and restore from an earlier intact point |
 | `PVE had removed the disks of ... before the restore failed` | Restore the VM again from the same restore point once the cause is fixed |
-| `start backups of this storage from AltaStor`, `AltaStor restore points are restored from AltaStor` (PVE task log) | The backup or restore was started in PVE; start it from AltaStor |
+| `start backups of this storage from SYS-PROTECT`, `SYS-PROTECT restore points are restored from SYS-PROTECT` (PVE task log) | The backup or restore was started in PVE; start it from SYS-PROTECT |

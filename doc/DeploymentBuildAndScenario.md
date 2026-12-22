@@ -353,13 +353,13 @@ go: `cd /opt/altastor-backup && python3 -B -m python.srv.brokers.shares_broker -
 as root and without the socket or a running server. It removes
 `samba-shares.conf` and the `include` line and reloads Samba (without starting
 a stopped smbd), closes the connections of clients to them, and removes the
-`abr-smb-*` accounts AltaStor Backup made, from the system and from Samba's
+`abr-smb-*` accounts SYS-PROTECT Backup made, from the system and from Samba's
 passdb, including ones left by earlier versions; an `abr-smb-*` system account
 it did not make is kept. Before an account goes, its POSIX ACL entries on the
 folder of its share and everything in it, and on the folders above it, are
 taken off, so no entry is left for a user id a later account may get. When they
 cannot be (an I/O error or a folder that cannot be listed, for example), only
-its Samba account is removed; the system account is kept and marked "AltaStor
+its Samba account is removed; the system account is kept and marked "SYS-PROTECT
 Backup SMB share, ACL entries left", and the message gives the `setfacl` and
 `userdel` commands that finish it. A marked account whose share is no longer
 listed is kept again on the next run, since its folder is not known; one whose

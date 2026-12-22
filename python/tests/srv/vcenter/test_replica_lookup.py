@@ -11,7 +11,7 @@ from pyVmomi import vim, vmodl
 
 from python.srv.plugins.vcenter import vcenter_replica
 
-MARKER = "AltaStor replica of job job-1"
+MARKER = "SYS-PROTECT replica of job job-1"
 
 
 class _Vm:

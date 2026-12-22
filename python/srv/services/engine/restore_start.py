@@ -133,7 +133,7 @@ def proxmox_bridge_use_refused(inventory_id: str, bridge: str) -> tuple[str, str
     )
     if refused is None and error != "":
         LOGGER.warning(
-            "AltaStor's permissions on bridge %s of Proxmox VE inventory %s could not be read (%s)",
+            "SYS-PROTECT's permissions on bridge %s of Proxmox VE inventory %s could not be read (%s)",
             bridge,
             inventory.get("name") or inventory_id,
             error or _no_answer(),
@@ -153,7 +153,7 @@ def _hidden_bridge_refusal(inventory_id: str, error: ApiError) -> ApiError:
     return api_error(
         404,
         "network_not_found",
-        f"Bridge {bridge} is not in inventory {restore_targets._inventory_label(inventory_id)} because AltaStor may "
+        f"Bridge {bridge} is not in inventory {restore_targets._inventory_label(inventory_id)} because SYS-PROTECT may "
         f"not use it: its Proxmox VE user {user} has no SDN.Use on {acl_path}, so Proxmox VE does not list the bridge "
         f"to it. Give {user} SDN.Use on {acl_path} in Proxmox VE and rescan the inventory, or map the adapter to "
         "another bridge",

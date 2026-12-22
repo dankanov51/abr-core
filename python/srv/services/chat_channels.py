@@ -53,7 +53,7 @@ from .notification_events import (
 
 LOGGER = logging.getLogger(__name__)
 
-PRODUCT_NAME = "AltaStor Backup & Replication"
+PRODUCT_NAME = "SYS-PROTECT Backup & Replication"
 MAX_CHATS = 10
 MAX_URL_LENGTH = 2048
 # 123456789:AAE..., as @BotFather gives it.
@@ -88,7 +88,7 @@ def _kind(notification: Notification) -> str:
 
 
 def _title(notification: Notification) -> str:
-    prefix = {"error": "[AltaStor] FAILED: ", "warning": "[AltaStor] WARNING: "}.get(notification.severity, "[AltaStor] ")
+    prefix = {"error": "[SYS-PROTECT] FAILED: ", "warning": "[SYS-PROTECT] WARNING: "}.get(notification.severity, "[SYS-PROTECT] ")
     return prefix + notification.subject
 
 
@@ -330,7 +330,7 @@ class _AppriseChannel:
         return delivered
 
     def test_message(self) -> tuple[str, str]:
-        """The subject (``describe`` adds the [AltaStor] prefix) and text of a test message."""
+        """The subject (``describe`` adds the [SYS-PROTECT] prefix) and text of a test message."""
         return (
             "Test notification",
             f"This is a test message from {PRODUCT_NAME}. It reached you, so the appliance can send "
@@ -502,10 +502,10 @@ class SlackChannel(_WebhookChannel):
     WHAT = "webhook URL"
     # The name messages are posted under; Apprise's own otherwise. A webhook
     # made by a Slack app posts under the app's name whatever this says.
-    POSTED_AS = "AltaStor"
+    POSTED_AS = "SYS-PROTECT"
 
     def _apprise_url(self, url: str) -> str:
-        """slack://AltaStor@T.../B.../.../: the form that carries a name."""
+        """slack://SYS-PROTECT@T.../B.../.../: the form that carries a name."""
         tokens = [part for part in urlsplit(url).path.split("/") if part][1:4]
         return f"slack://{self.POSTED_AS}@{'/'.join(tokens)}/?{self.APPRISE_OPTIONS}"
 

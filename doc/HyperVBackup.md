@@ -1,6 +1,6 @@
 # Hyper-V backup and recovery
 
-How AltaStor backs up and restores Microsoft Hyper-V virtual machines, what it
+How SYS-PROTECT backs up and restores Microsoft Hyper-V virtual machines, what it
 needs from the Hyper-V side, and what to expect when something goes wrong.
 
 ## The data mover runs on the host

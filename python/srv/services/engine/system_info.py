@@ -28,7 +28,7 @@ from python.srv.services.engine import server_time
 
 LOGGER = logging.getLogger(__name__)
 
-PRODUCT_NAME = "AltaStor Backup & Replication"
+PRODUCT_NAME = "SYS-PROTECT Backup & Replication"
 PRODUCT_VERSION = "26.11"
 SERVER_PACKAGE_NAME = "altastor-backup-server"
 PACKAGE_QUERY_TIMEOUT_SECONDS = 10

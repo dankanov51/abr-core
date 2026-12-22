@@ -330,7 +330,7 @@ class UnmountAllTests(_Case):
     def test_nothing_to_unmount_succeeds(self) -> None:
         code, out, _err = self.run_command_line()
 
-        self.assertEqual((code, out.strip()), (0, "No AltaStor Backup shares to unmount."))
+        self.assertEqual((code, out.strip()), (0, "No SYS-PROTECT Backup shares to unmount."))
 
     def test_only_root_may_run_it(self) -> None:
         self.system = self.fake.system(geteuid=lambda: 1000)

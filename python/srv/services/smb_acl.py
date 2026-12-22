@@ -495,7 +495,7 @@ def scratch_file(acl: Smbcacls) -> Path:
         raise SmbAclError("The SMB account is not ready: open the ACL session first")
     source = acl._auth.parent / "probe"
     if not source.exists():
-        source.write_bytes(b"AltaStor Backup write probe\n")
+        source.write_bytes(b"SYS-PROTECT Backup write probe\n")
     return source
 
 

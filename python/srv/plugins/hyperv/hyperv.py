@@ -238,7 +238,7 @@ def _named(items: List[str]) -> str:
 
 def unsafe_work_folder_message(node: str, work_folder: str, reasons: List[str]) -> str:
     return (
-        f"The folder for AltaStor's files on Hyper-V node {node}, {work_folder}, cannot be trusted: {'; '.join(reasons)}. "
+        f"The folder for SYS-PROTECT's files on Hyper-V node {node}, {work_folder}, cannot be trusted: {'; '.join(reasons)}. "
         "The tool and the scripts in it run as the inventory account, so nothing is run from it. Leave that folder and "
         "the folders above it to the administrators of the node alone, or set ALTASTOR_HYPERV_WORK_DIR on this server "
         "to a folder that only they can change"
@@ -252,7 +252,7 @@ def work_folder_notices(node: str, folder: str, state: Dict[str, Any]) -> List[s
     if removed:
         notices.append(
             f"Hyper-V node {node}: removed {len(removed)} file(s) and folder(s) that other accounts had put into the "
-            f"folder for AltaStor's files ({_named(removed)})"
+            f"folder for SYS-PROTECT's files ({_named(removed)})"
         )
     unexpected = [str(item) for item in state.get("unexpected") or []]
     foreign = [str(item) for item in state.get("foreign") or []]

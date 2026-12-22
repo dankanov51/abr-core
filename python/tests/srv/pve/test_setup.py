@@ -308,7 +308,7 @@ class SetupTests(unittest.TestCase):
         )
         self.assertTrue(lines[2].endswith(" altastor-inventory:inv-1234-5678"))
         self.assertEqual((self.root / "etc/pve/priv/abr-node-helper").read_bytes(), helper_text("0.2.0"))
-        self.assertIn("Wrote AltaStor's node helper 0.2.0 to /etc/pve/priv/abr-node-helper", messages)
+        self.assertIn("Wrote SYS-PROTECT's node helper 0.2.0 to /etc/pve/priv/abr-node-helper", messages)
         self.assertEqual(self.cluster.roles["AltaStorBackup"], ",".join(setup.PRIVILEGES))
         self.assertEqual(self.cluster.acl, [("/", "abr@pve", "AltaStorBackup")])
         self.assertEqual(self.cluster.installed, "0.2.0")
@@ -349,7 +349,7 @@ class SetupTests(unittest.TestCase):
 
     def test_an_older_pve_is_refused_before_anything_changes(self):
         self.cluster.version = "pve-manager/8.4.1/2a5fa54a8503f96d (running kernel: 6.8.12-9-pve)"
-        with self.assertRaisesRegex(PveSetupError, "runs Proxmox VE 8; AltaStor supports Proxmox VE 9"):
+        with self.assertRaisesRegex(PveSetupError, "runs Proxmox VE 8; SYS-PROTECT supports Proxmox VE 9"):
             self.set_up()
         self.assertEqual(self.cluster.authorized_keys(), ROOT_KEYS)
         self.assertFalse([command for command in self.node.commands if command.startswith("pveum")])
@@ -571,7 +571,7 @@ class SetupTests(unittest.TestCase):
 
         self.assertEqual(
             str(caught.exception),
-            "The Proxmox VE API on port 8006 of 127.0.0.1 does not answer: connection refused; AltaStor did not sign "
+            "The Proxmox VE API on port 8006 of 127.0.0.1 does not answer: connection refused; SYS-PROTECT did not sign "
             "in over SSH and nothing on the node was changed",
         )
         self.api_port.assert_called_once_with("127.0.0.1", setup.DEFAULT_PORT)
@@ -647,7 +647,7 @@ class SetupTests(unittest.TestCase):
         (self.root / "usr/lib/abr/abr-node-helper").write_bytes(helper_text("0.3.0"))
         result, messages = self.set_up(package=None)
         self.assertEqual(result["pve"]["package_versions"], {"node1": "0.3.0", "node2": "0.3.0"})
-        self.assertIn("Wrote AltaStor's node helper 0.3.0 to /etc/pve/priv/abr-node-helper", messages)
+        self.assertIn("Wrote SYS-PROTECT's node helper 0.3.0 to /etc/pve/priv/abr-node-helper", messages)
 
     def test_a_node_without_the_package_and_no_package_here_fails(self):
         with self.assertRaisesRegex(
@@ -810,7 +810,7 @@ class FirstConnectionTests(unittest.TestCase):
 
         self.assertEqual(
             str(caught.exception),
-            "The Proxmox VE API on port 8006 of 192.0.2.10 does not answer: connection refused; AltaStor did not sign "
+            "The Proxmox VE API on port 8006 of 192.0.2.10 does not answer: connection refused; SYS-PROTECT did not sign "
             "in over SSH and nothing on the node was changed",
         )
         refusal = pve_inventory._registration_error(caught.exception, "192.0.2.10")
@@ -924,7 +924,7 @@ class HelperMismatchTests(unittest.TestCase):
         self.assertEqual(
             helper_mismatch("pve1", "1.0.24+60.gabcdef0", "1.0.20+50.g8c4eddd"),
             "Node pve1 has abr-pve-backup 1.0.20+50.g8c4eddd, but the node helper in /etc/pve/priv/abr-node-helper, "
-            "which serves the whole cluster, is 1.0.24+60.gabcdef0, of another build. AltaStor keeps a newer helper "
+            "which serves the whole cluster, is 1.0.24+60.gabcdef0, of another build. SYS-PROTECT keeps a newer helper "
             "there, as another appliance with a newer build may have put it, and runs with it as it is. An appliance "
             "with that build installs its package on the node",
         )

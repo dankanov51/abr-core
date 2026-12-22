@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright © 2026 Norvitex OÜ (AltaStor.com)
 
-"""abr-node-helper, the only command AltaStor's SSH key runs on a Proxmox VE node.
+"""abr-node-helper, the only command SYS-PROTECT's SSH key runs on a Proxmox VE node.
 
 The setup writes the helper to /etc/pve/priv, PVE's cluster file system, so that every node has it at once, also nodes
 without the abr-pve-backup package and nodes that join the cluster later, and puts the key into root's shared
@@ -259,7 +259,7 @@ class NodeHelper:
         result = self.shell.run([*HELPER_COMMAND, command, *arguments], **options)
         if result.status == 2 and "Can't open perl script" in result.error_text:
             raise NodeHelperMissing(
-                f"{self.address} has no AltaStor node helper in {HELPER_PATH}: the cluster was set up before AltaStor "
+                f"{self.address} has no SYS-PROTECT node helper in {HELPER_PATH}: the cluster was set up before SYS-PROTECT "
                 "used one. Run inventory rescan, or set the cluster up again with inventory edit and the root password"
             )
         if check and result.status != 0:

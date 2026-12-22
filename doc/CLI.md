@@ -1,6 +1,6 @@
-# AltaStor CLI
+# SYS-PROTECT CLI
 
-The supported AltaStor Backup & Replication CLI is `abr`.
+The supported SYS-PROTECT Backup & Replication CLI is `abr`.
 
 Use [AltaStorCLI.md](./AltaStorCLI.md) as the command reference. The public
 command tree follows ABR CLI v4.1:

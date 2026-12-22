@@ -277,7 +277,7 @@ class BucketProvisioningTests(unittest.TestCase):
         failed = [check["name"] for check in caught.exception.details["checks"] if check["status"] == "failed"]
         self.assertEqual(failed, ["bucket_exists"])
         self.assertIn("--create-bucket", caught.exception.message)
-        self.assertNotIn("AltaStor", caught.exception.message)
+        self.assertNotIn("SYS-PROTECT", caught.exception.message)
         probe.assert_not_called()
         self.assertEqual(list(REPOSITORIES), [])
 
@@ -310,7 +310,7 @@ class BucketProvisioningTests(unittest.TestCase):
 
         self.assertEqual(caught.exception.code, "repository_bucket_cannot_be_created")
         self.assertIn("Object Lock can only be turned on", caught.exception.message)
-        self.assertNotIn("AltaStor", caught.exception.message)
+        self.assertNotIn("SYS-PROTECT", caught.exception.message)
         probe.assert_not_called()
         self.assertEqual(list(REPOSITORIES), [])
 
