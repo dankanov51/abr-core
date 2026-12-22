@@ -3,17 +3,18 @@
 #
 # Installs the SYS-PROTECT server on Debian 13, or updates it to the newest release:
 #
-#   wget -qO- https://github.com/dankanov51/abr-core/releases/latest/download/install.sh | bash
+#   wget -qO- https://github.com/syslink-it-systems/abr-core/releases/latest/download/install.sh | bash
 #
 # as root. It adds MongoDB's package repository, installs the server's package with everything it needs, and starts it.
 # Run again, it updates the server; its settings, catalog and backups stay.
 #
 # SYSPROTECT_BASE_URL names another place that has sys-protect-server_amd64.deb and SHA256SUMS, for example the folder
-# of one release, https://github.com/dankanov51/abr-core/releases/download/v26.12.1, or a web server of your own.
+# of one release, https://github.com/syslink-it-systems/abr-core/releases/download/v26.12.1, or a web server of your
+# own.
 
 set -euo pipefail
 
-BASE_URL="${SYSPROTECT_BASE_URL:-https://github.com/dankanov51/abr-core/releases/latest/download}"
+BASE_URL="${SYSPROTECT_BASE_URL:-https://github.com/syslink-it-systems/abr-core/releases/latest/download}"
 PACKAGE_FILE=sys-protect-server_amd64.deb
 PACKAGE=altastor-backup-server
 CONF=/etc/altastor-backup/server.conf

@@ -1,6 +1,6 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: SYS-PROTECT Backup & Replication, based on AltaStor Backup & Replication
-Source: https://github.com/dankanov51/abr-core
+Source: https://github.com/syslink-it-systems/abr-core
 
 Files: *
 Copyright: 2026 Norvitex OÜ (AltaStor.com) and the SYS-PROTECT contributors

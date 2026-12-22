@@ -3,7 +3,7 @@
 One command installs SYS-PROTECT on a fresh Debian 13, as root:
 
 ```bash
-wget -qO- https://github.com/dankanov51/abr-core/releases/latest/download/install.sh | bash
+wget -qO- https://github.com/syslink-it-systems/abr-core/releases/latest/download/install.sh | bash
 ```
 
 It takes a few minutes and ends with the address of the web console, the user and a password made for this
@@ -67,8 +67,8 @@ the NAS. Then add the host in the web console under Inventory, with an account t
 one release instead of the newest:
 
 ```bash
-wget -qO- https://github.com/dankanov51/abr-core/releases/download/v26.12.1/install.sh \
-  | SYSPROTECT_BASE_URL=https://github.com/dankanov51/abr-core/releases/download/v26.12.1 bash
+wget -qO- https://github.com/syslink-it-systems/abr-core/releases/download/v26.12.1/install.sh \
+  | SYSPROTECT_BASE_URL=https://github.com/syslink-it-systems/abr-core/releases/download/v26.12.1 bash
 ```
 
 ## Making a release
