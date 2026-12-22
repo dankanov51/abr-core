@@ -1,6 +1,6 @@
 [Unit]
 Description=SYS-PROTECT Backup & Replication server
-Documentation=https://github.com/dankanov51/abr-core
+Documentation=https://github.com/syslink-it-systems/abr-core
 Wants=network-online.target mongod.service altastor-backup-shares.socket altastor-backup-mounts.socket
 After=network-online.target mongod.service smbd.service altastor-backup-shares.socket altastor-backup-mounts.socket
 
