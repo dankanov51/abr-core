@@ -74,14 +74,9 @@ wget -qO- https://github.com/dankanov51/abr-core/releases/download/v26.12.1/inst
 ## Making a release
 
 The workflow `.github/workflows/release.yml` builds the package on Debian 13 from this repository and the `main`
-branches of `abr-webui`, `abr-disk-tools` and `librevddk`. A tag publishes it as a release:
-
-```bash
-git tag v26.12.1 && git push origin v26.12.1
-```
-
-In a fork, GitHub Actions has to be switched on once, on the repository's Actions page. Started there by hand, the
-workflow builds the package without publishing it.
+branches of `abr-webui`, `abr-disk-tools` and `librevddk`, and publishes it as a release. On the repository's Actions
+page, choose Release, then Run workflow, and enter a version higher than the last one, like `26.12.1`. A pushed tag
+`v26.12.1` does the same. Without a version the workflow only builds the package.
 
 The same build on a Debian 13 machine, as root, with the four repositories beside each other and the submodules of
 `abr-disk-tools` fetched:
