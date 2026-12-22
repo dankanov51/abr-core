@@ -302,6 +302,12 @@ class JobScheduler:
                 )
             else:
                 tasks = self._create_scheduled_tasks(normalized_job, scheduled_type=due_slots[0][1], run_id=run_id)
+                if file_backup_settings.backs_up_files(normalized_job):
+                    from python.srv.services.file_backup import job as file_backup_job
+
+                    tasks += file_backup_job.create_file_backup_sessions(
+                        normalized_job, trigger="schedule", run_id=run_id, force_full=due_slots[0][1] == "ActiveFull"
+                    )
             self._advance_due_slots(job, due_slots)
             if not tasks:
                 job["updated_at"] = utc_now()
@@ -413,10 +419,11 @@ class JobScheduler:
     def _dispatch_file_backup(self, job: dict[str, Any], now: datetime) -> None:
         from python.srv.services.file_backup import job as file_backup_job
 
-        self._dispatch_catalog_job(job, now, file_backup_job.create_file_backup_session, "File-backup")
+        self._dispatch_catalog_job(job, now, file_backup_job.create_file_backup_sessions, "File-backup")
 
     def _dispatch_catalog_job(self, job: dict[str, Any], now: datetime, create_session: Any, label: str) -> None:
-        """Start a job that has one session and no VM of its own, once for each due slot."""
+        """Start a job that has no VM of its own, once for each due slot. create_session answers its one session, or a
+        list with one for each machine, which is empty for a job without machines."""
         job_id = str(job["id"])
         normalized_job = job_records.normalize_job_record(job)
         if not normalized_job.get("enabled") or self._has_pending_task(job, now):
@@ -427,7 +434,16 @@ class JobScheduler:
         if not due_slots:
             return
         run_id = str(uuid4())
-        task = create_session(normalized_job, trigger="schedule", run_id=run_id)
+        created = create_session(normalized_job, trigger="schedule", run_id=run_id)
+        tasks = created if isinstance(created, list) else [created]
+        if not tasks:
+            with CATALOG_LOCK:
+                fresh = dict(JOBS.get(job_id) or job)
+                self._advance_due_slots(fresh, due_slots)
+                persist_job(fresh)
+            return
+        task = tasks[-1]
+        session_ids = [entry["id"] for entry in tasks]
         with CATALOG_LOCK:
             fresh = dict(JOBS.get(job_id) or job)
             self._advance_due_slots(fresh, due_slots)
@@ -437,7 +453,7 @@ class JobScheduler:
                     "last_session_id": task["id"],
                     "last_run_at": task["created_at"],
                     "last_scheduled_at": task["created_at"],
-                    "last_run": job_records.job_run_record(run_id, trigger="schedule", started_at=task["created_at"], session_ids=[task["id"]]),
+                    "last_run": job_records.job_run_record(run_id, trigger="schedule", started_at=tasks[0]["created_at"], session_ids=session_ids),
                     "updated_at": task["created_at"],
                     "last_scheduler_error": None,
                 }
@@ -447,10 +463,10 @@ class JobScheduler:
             function_id="job.start",
             target=audit_service.job_target(normalized_job),
             trigger="schedule",
-            session_ids=[task["id"]],
+            session_ids=session_ids,
             details={"schedule": due_slots[0][1]},
         )
-        logger.info("%s job '%s' started session '%s'.", label, job_id, task["id"])
+        logger.info("%s job '%s' started %d session(s), the last is '%s'.", label, job_id, len(tasks), task["id"])
 
     EXECUTION_SLOTS = (
         ("active_full_schedule", "ActiveFull", "active_full_next_run_at"),
@@ -561,7 +577,8 @@ class JobScheduler:
         normalized_job = job_records.normalize_job_record(job)
         if normalized_job.get("job_type") not in ("backup", "backup-copy"):
             return False
-        if normalized_job.get("job_type") == "backup" and not normalized_job.get("inventory_id"):
+        # A job without VMs has no inventory yet; its schedule goes on, so that it does not run at once when it gets some
+        if normalized_job.get("job_type") == "backup" and normalized_job.get("vm_ids") and not normalized_job.get("inventory_id"):
             return False
         if not normalized_job.get("enabled"):
             return False
@@ -846,6 +863,8 @@ class JobScheduler:
     def _create_scheduled_tasks(
         self, job: dict[str, Any], *, scheduled_type: str = "", run_id: str | None = None
     ) -> list[dict[str, Any]]:
+        if job.get("job_type") == "backup" and not job.get("vm_ids") and not job.get("metadata"):
+            return []  # no VMs yet, which is no fault
         resolved_targets = self._resolve_task_targets(job)
         if not resolved_targets:
             return []

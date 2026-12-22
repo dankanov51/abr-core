@@ -223,7 +223,7 @@ def edit_job_record(job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
             422,
             "invalid_job",
             f"{', '.join(foreign)} do not apply to file-backup job {updated.get('name')}: it takes a schedule, its "
-            "repository, the folders, the exclusions, the backup mode, the days between full backups and the number of "
+            "repository, the machines, the folders, the exclusions, the backup mode, the days between full backups and the number of "
             "backups to keep",
         )
         settings_changed = file_backup_job.apply_file_backup_settings(updated, payload, creating=False)
@@ -301,8 +301,17 @@ def edit_job_record(job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         if vms_given or moved:
             if vms_given:
                 tokens = payload["vms"] if isinstance(payload["vms"], list) else common._split_csv(str(payload["vms"]))
+                common._ensure(
+                    not tokens or bool(updated.get("inventory_id")),
+                    422,
+                    "inventory_required",
+                    f"Job {updated.get('name')} has no inventory yet: name the one that holds its VMs "
+                    "(--inventory/--inventory-id)",
+                )
+                vm_ids, vm_names = [], []
+            if vms_given and tokens:
                 vm_ids, vm_names = job_create._resolve_vm_selection(str(updated["inventory_id"]), tokens, auto_discover=True)
-            else:
+            elif not vms_given:
                 vm_ids, vm_names = _job_vms_in_inventory(updated, current)
             job_records._ensure_unique_vms(vm_ids, vm_names)
             replication_settings.ensure_source_job_free(
@@ -316,6 +325,7 @@ def edit_job_record(job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
             changed = True
         if any(key in payload for key in ("repo", "repo_id", "inventory", "inventory_id")):
             inventory_tree._ensure_hosts_reach_repository(updated["inventory_id"], repository_records.resolve_repository(record_id=updated["repo_id"]))
+        changed = job_create._apply_group_settings(updated, payload) or changed
     else:
         changed = apply_copy_settings(updated, payload, creating=False) or changed
     if _touches_full_backup_policy(payload):

@@ -4,7 +4,7 @@
 """The stored backups of a Windows machine, as restore points of its files.
 
 Every archive a file-backup job keeps in its repository is one point: its ID is files:<repository ID>:<name>, the name
-being <job ID>_<time> as the job stored it, with the backup it builds on for an incremental or differential (chain.py). A point opens in a file-level restore session (browse.py), and its files
+being <set ID>_<time> as the job stored it (job_settings.py: a job has a set ID for each machine), with the backup it builds on for an incremental or differential (chain.py). A point opens in a file-level restore session (browse.py), and its files
 go back to the machine through the agent (restores.py).
 """
 
@@ -23,7 +23,7 @@ from python.srv.services.api_errors import api_error
 
 from . import chain
 from . import job as file_backup_job
-from .job_settings import is_file_backup_job, settings_of
+from .job_settings import backs_up_files, members_of, settings_of
 
 POINT_PREFIX = "files:"
 # The time to fetch an archive from an S3 repository: a quarter of an hour, and a minute more for each 1 GiB
@@ -56,6 +56,9 @@ class FilePoint:
     repository: dict[str, Any]
     agent_id: str
     agent_name: str
+    # Which of the job's machines it is of, as the names in the repository say it, and that machine's last result
+    set_id: str
+    last_result: dict[str, Any] | None = None
     # False when a backup that this one builds on is known to be gone
     restorable: bool = True
 
@@ -77,7 +80,7 @@ class FilePoint:
             with contextlib.suppress(OSError):
                 return (Path(file_backup_folder(self.repository)) / f"{self.name}{file_backup_job.ARCHIVE_SUFFIX}").stat().st_size
             return None
-        last = settings_of(self.job).get("last_result")
+        last = self.last_result
         if isinstance(last, dict) and last.get("name") == self.name:
             with contextlib.suppress(TypeError, ValueError):
                 return int(last.get("size_bytes"))
@@ -101,20 +104,22 @@ class FilePoint:
         }
 
 
-def _agent_name(agent_id: str, settings: dict[str, Any]) -> str:
+def _agent_name(member: dict[str, Any]) -> str:
     from python.srv.core.mongo_db_wrapper import AGENTS
 
-    agent = AGENTS.get(agent_id)
-    return str((agent or {}).get("hostname") or settings.get("agent_name") or agent_id)
+    agent = AGENTS.get(member["id"])
+    return str((agent or {}).get("hostname") or member["name"] or member["id"])
 
 
-def _file_backup_jobs(agent_id: str | None = None) -> list[dict[str, Any]]:
+def _machines_of_jobs() -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Every job that backs up files with each machine it has or had: the backups of one taken out can be restored."""
     from python.srv.core.mongo_db_wrapper import JOBS
 
-    jobs = [job for job in JOBS.values() if isinstance(job, dict) and is_file_backup_job(job)]
-    if agent_id is not None:
-        jobs = [job for job in jobs if str(settings_of(job).get("agent_id") or "") == agent_id]
-    return jobs
+    return [(job, member) for job in list(JOBS.values()) if backs_up_files(job) for member in members_of(job, former=True)]
+
+
+def _repository_id(job: dict[str, Any]) -> str:
+    return str(settings_of(job).get("repository_id") or job.get("repo_id") or "")
 
 
 def points_of_agent(agent_id: str) -> tuple[list[FilePoint], list[str]]:
@@ -123,21 +128,23 @@ def points_of_agent(agent_id: str) -> tuple[list[FilePoint], list[str]]:
 
     found: list[FilePoint] = []
     problems: list[str] = []
-    for job in _file_backup_jobs(agent_id):
-        settings = settings_of(job)
-        repository = REPOSITORIES.get(str(settings.get("repository_id") or ""))
+    for job, member in _machines_of_jobs():
+        if member["id"] != agent_id:
+            continue
+        repository = REPOSITORIES.get(_repository_id(job))
         if not isinstance(repository, dict):
             continue
         try:
-            names = file_backup_job.stored_names(repository, str(job.get("id") or ""))
+            names = file_backup_job.stored_names(repository, member["set_id"])
         except (StorageToolError, OSError) as exc:
             problems.append(f"The backups of job {job.get('name')} in repository {repository.get('name')} cannot be "
                             f"listed: {exc}")
             continue
-        name = _agent_name(agent_id, settings)
+        name = _agent_name(member)
         found.extend(
             FilePoint(
                 point_id(str(repository.get("id")), entry), entry, job, repository, agent_id, name,
+                set_id=member["set_id"], last_result=member["last_result"],
                 restorable=chain.layers(entry, names) is not None,
             )
             for entry in names
@@ -156,14 +163,15 @@ def resolve_point(value: Any) -> FilePoint:
     repository = REPOSITORIES.get(repository_id)
     if not is_point_id(text) or not match or not isinstance(repository, dict):
         raise api_error(404, "restore_point_not_found", f"Restore point {text} not found", restore_point_id=text)
-    job_id = match.group("job")
-    job = next((job for job in _file_backup_jobs() if str(job.get("id") or "") == job_id), None)
-    if job is None:
+    set_id = match.group("job")
+    job, member = next((found for found in _machines_of_jobs() if found[1]["set_id"] == set_id), (None, None))
+    if job is None or member is None:
         raise api_error(404, "restore_point_not_found",
                         f"The file-backup job of restore point {text} is no longer in the catalog",
                         restore_point_id=text)
-    agent_id = str(settings_of(job).get("agent_id") or "")
-    return FilePoint(text, name, job, repository, agent_id, _agent_name(agent_id, settings_of(job)))
+    return FilePoint(
+        text, name, job, repository, member["id"], _agent_name(member), set_id=set_id, last_result=member["last_result"]
+    )
 
 
 def _layer_names(point: FilePoint) -> list[str]:
@@ -171,7 +179,7 @@ def _layer_names(point: FilePoint) -> list[str]:
     if point.type == chain.FULL:
         return [point.name]
     try:
-        names = chain.layers(point.name, file_backup_job.stored_names(point.repository, point.job_id))
+        names = chain.layers(point.name, file_backup_job.stored_names(point.repository, point.set_id))
     except (StorageToolError, OSError) as exc:
         raise api_error(502, "restore_point_unreadable",
                         f"The backups of repository {point.repository.get('name')} cannot be listed: {exc}",

@@ -393,7 +393,7 @@ class JobDTO(_LenientModel):
     )
     config_backup: DocObject = Field(default=None, description="Config-backup jobs only: the repositories the configuration backup goes into, whether the password is set (it is never shown), the names of the two copies kept, and the outcome per repository of the last run")
     inventory_backup: DocObject = Field(default=None, description="Inventory-backup jobs only: the inventory, the repositories, whether the password is set (it is never shown), whether a recovery key is in use, the number of backups kept, and the outcome per repository of the last run")
-    file_backup: DocObject = Field(default=None, description="File-backup jobs only: the agent, the repository, the folders and exclusions, the backup mode, the number of backups kept, and the last run's backup")
+    file_backup: DocObject = Field(default=None, description="File-backup jobs, and backup jobs with Windows machines: agents, each with its last backup, the repository, the folders and exclusions, the backup mode and the number of backups kept; agent is the first of agents")
     backup_mode: DocStrOrNull = Field(default=None, description="Backup jobs only: full, incremental or differential")
     new_recovery_key: DocStr = Field(default=None, description="Inventory-backup jobs only, in the answer of the request that made it: the recovery key, shown this once and kept nowhere")
     replication: DocObject = Field(default=None, description="Replication jobs only: source job and VM, target environment, host, datastore, network map, replica name, run_after_source, the replica: its VM, the restore point it is at and the time of the last successful update, and run_pending with pending_trigger (what asked for the next run and since when) when a trigger arrived while a run was going")
@@ -1189,7 +1189,7 @@ INVENTORY_ID = "The inventory's ID, not its name; give this or inventory"
 REPOSITORY_NAME = "The repository's name, not its ID, matched whole and case-insensitively; give this or the ID field"
 REPOSITORY_ID = "The repository's ID, not its name; give this or the name field"
 JOB_VMS = (
-    "VMs to back up: a list, or one comma-separated text. Each item is a VM's ID (vCenter instance UUID, Hyper-V VM ID), "
+    "VMs to back up: a list, or one comma-separated text; a backup job may have none yet. Each item is a VM's ID (vCenter instance UUID, Hyper-V VM ID), "
     "its name matched whole and case-insensitively, or its inventory path"
 )
 FULL_SCHEDULE_STATE = (
@@ -1207,6 +1207,14 @@ BACKUP_MODE = (
 )
 FILE_BACKUP_FULL_EVERY = (
     "after how many days an incremental or differential job makes a new full backup, 1 to 3650; 0: only the first is one"
+)
+FILE_BACKUP_AGENTS = (
+    "The Windows machines to back up: the IDs of their agents, as GET /agents lists them. None are needed: a job can get "
+    "its machines later"
+)
+GROUP_FILE_BACKUP = (
+    "Backup jobs only: Windows machines that the job backs up beside its VMs, through their backup agents, with its "
+    "schedule, repository and backup mode. Their files are not encrypted, also in a job that encrypts its VM backups"
 )
 LEGACY_FULL_DAYS = "Older form of the full schedule: weekdays (mon..sun) at the base schedule's time; prefer the *_full_schedule object"
 S3_PATH_STYLE = (
@@ -1451,9 +1459,18 @@ VERIFY_STATE = "true or false switches the verify schedule on or off, keeping it
 VERIFY_WHOLE_CHAIN_EVERY = "Every how many scheduled verify runs check whole chains instead of the newest restore point and the points it builds on, 1 to 100; null or omitted on create: 4"
 
 
+class GroupFileBackupRequest(_LenientModel):
+    agent_ids: list[LaxStr] | LaxStr | None = Field(default=None, description=f"{FILE_BACKUP_AGENTS}. On an edit it replaces the job's list")
+    paths: list[LaxStr] | LaxStr | None = Field(default=None, description="The folders to back up on each machine, such as C:\\Users; a job with machines needs one")
+    excludes: list[LaxStr] | LaxStr | None = Field(default=None, description="Names or paths left out, with * and ? as wildcards, such as *.tmp")
+    keep: RawInt | None = Field(default=None, description="How many backups of each machine to keep, 1 to 3650; 14 when never given")
+    full_every_days: RawInt | None = Field(default=None, description=FILE_BACKUP_FULL_EVERY)
+
+
 class CreateJobRequest(_LenientModel):
     name: LaxStr | None = None
     vms: list[LaxStr] | LaxStr | None = Field(default=None, description=JOB_VMS)
+    file_backup: GroupFileBackupRequest | None = Field(default=None, description=GROUP_FILE_BACKUP)
     inventory: LaxStr | None = Field(default=None, description="The inventory's name, not its ID, matched whole and case-insensitively; omitted with inventory_id, the one inventory that holds every VM in vms")
     inventory_id: LaxStr | None = Field(default=None, description="The inventory's ID, not its name; omitted with inventory, the one inventory that holds every VM in vms")
     repo: LaxStr | None = Field(default=None, description=REPOSITORY_NAME)
@@ -1614,13 +1631,14 @@ class CreateInventoryBackupJobRequest(_LenientModel):
 
 class CreateFileBackupJobRequest(_LenientModel):
     name: LaxStr | None = None
-    agent_id: LaxStr | None = Field(default=None, description="The Windows machine's agent, as GET /agents lists it")
-    agent: LaxStr | None = Field(default=None, description="The machine's host name, instead of agent_id")
+    agent_ids: list[LaxStr] | LaxStr | None = Field(default=None, description=FILE_BACKUP_AGENTS)
+    agent_id: LaxStr | None = Field(default=None, description="One Windows machine's agent, instead of agent_ids")
+    agent: LaxStr | None = Field(default=None, description="One machine's host name, instead of agent_ids")
     paths: list[LaxStr] | LaxStr | None = Field(default=None, description="The folders to back up, such as C:\\Users; a text takes them separated by semicolons or new lines")
     excludes: list[LaxStr] | LaxStr | None = Field(default=None, description="Names or paths left out, with * and ? as wildcards, such as *.tmp")
     repo: LaxStr | None = Field(default=None, description="The repository's name: a local, SMB or S3 one")
     repo_id: LaxStr | None = Field(default=None, description="The repository's ID")
-    keep: RawInt | None = Field(default=None, description="How many backups of the job to keep, 1 to 3650; 14 when omitted. The backups these build on are kept too")
+    keep: RawInt | None = Field(default=None, description="How many backups of each machine to keep, 1 to 3650; 14 when omitted. The backups these build on are kept too")
     backup_mode: LaxStr | None = Field(default=None, description=f"{BACKUP_MODE}. null or omitted: full")
     full_every_days: RawInt | None = Field(default=None, description=f"{FILE_BACKUP_FULL_EVERY}; null or omitted: 0")
     schedule: Annotated[SkipValidation[ScheduleRequest] | LaxStr | None, _checked_booleans(ScheduleRequest)] = Field(default=None, description="When the files are backed up; null or omitted: daily at 22:00")
@@ -1656,6 +1674,8 @@ class UpdateJobRequest(_LenientModel):
     inventory: LaxStr | None = Field(default=None, description=INVENTORY_NAME)
     inventory_id: LaxStr | None = Field(default=None, description=INVENTORY_ID)
     vms: list[LaxStr] | LaxStr | None = Field(default=None, description=f"{JOB_VMS}; replaces the job's VM list")
+    agent_ids: list[LaxStr] | LaxStr | None = Field(default=None, description=f"File-backup jobs only: {FILE_BACKUP_AGENTS}; replaces the job's list")
+    file_backup: GroupFileBackupRequest | None = Field(default=None, description=GROUP_FILE_BACKUP)
     source_job: LaxStr | None = Field(default=None, description="Backup copy and replication jobs only: the source job by name (case-insensitive); or source_job_id")
     source_job_id: LaxStr | None = Field(default=None, description="Backup copy and replication jobs only: the source job by ID; or source_job")
     source_vm: LaxStr | None = Field(default=None, description=f"Replication jobs only: {REPLICATION_SOURCE_VM}. {REPLICATION_LOCKED}")

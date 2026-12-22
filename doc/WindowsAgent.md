@@ -43,24 +43,41 @@ installation (`/opt/altastor-backup`) or of this checkout. The MSI is built in t
 
 ## File-backup jobs
 
-A file-backup job names one agent, the folders to back up (`C:\Users`, `D:\Data`), exclusions (`*.tmp`,
+A file-backup job names any number of agents, the folders to back up (`C:\Users`, `D:\Data`), exclusions (`*.tmp`,
 `C:\Users\*\AppData`), one local, SMB or S3 repository, the backup mode (full by default) and how many backups to
 keep (14 by default); it runs daily at 22:00
 unless its schedule says otherwise, and with `POST /api/v1/jobs/{id}/start`.
 
+- Each machine of a job has a session of its own in a run, backups of its own in the repository, its own last result and
+  its own `keep` backups. The machines share everything else.
+- A job may have no machine yet: it is saved, its schedule passes without a run, and starting it answers 409
+  `job_without_machines`. Machines are added and taken out with `agent_ids` (`PATCH /api/v1/jobs/{id}`), which replaces
+  the list. The backups of a machine taken out stay and can be restored; it goes on with them when it comes back.
 - A run opens an order for the agent and waits. The agent gets it with its next report (within 30 seconds), reads the
   folders, and sends them as a tar (pax) archive in parts of 8 MiB. The session shows what has come in.
 - The files go through the server, so they reach any repository the server reaches, a local one included; the agent
   needs nothing but its connection to the server.
 - The server writes the parts to a temporary file and checks the archive's size and SHA-256 against the agent's
-  report. In a local or SMB repository it then stores the archive as a plain tar file, `.abr-files/<job ID>_<UTC
-  time>.tar`, which any tar reads and which needs no disk tool; in an S3 repository the disk tool stores it
+  report. In a local or SMB repository it then stores the archive as a plain tar file, `.abr-files/<set ID>_<UTC
+  time>.tar`, which any tar reads and which needs no disk tool (the set ID is the job's ID for the first machine the job
+  had, and one made from the job's and the agent's ID for every other); in an S3 repository the disk tool stores it
   (`meta_save`). Then it removes the job's backups beyond its count there.
 - Files the agent could not read are warnings of the session, with their reason; the first 200 are named.
 - The run fails when the agent does not take the order within 15 minutes (the machine is off or cannot reach the
   server), sends nothing for 10 minutes, or reports a failure. Stopping the session cancels the order, and the agent
   ends at its next part.
 - Orders live in the server's memory, as long as their session: a restart of the server ends the run.
+
+### Group backups
+
+A backup job (`POST /api/v1/jobs`) takes Windows machines beside its VMs, in `file_backup`: `agent_ids`, `paths`,
+`excludes`, `keep` and `full_every_days`. One plan then backs up both, on the job's schedule, into its repository and in
+its backup mode; an active full makes full backups of the files too, a synthetic full is about the VMs alone.
+
+- The VMs of a job come from one inventory. A job may have VMs, machines, both, or neither yet.
+- The job's retention counts for its VM backups, `keep` for the files of each machine.
+- The files are not encrypted, also in a job that encrypts its VM backups.
+- The repository must be a local, SMB or S3 one once the job has a machine.
 
 ### Backup modes
 
@@ -82,7 +99,7 @@ unless its schedule says otherwise, and with `POST /api/v1/jobs/{id}/start`.
   `<name>.index`): name, size and time. The agent fetches the index of the backup it builds on and leaves out each file
   whose size and time (to 100 ns) are the same. A program that changes a file and sets its old time back, and keeps its
   size, goes unnoticed until the next full, as with other file backups that go by the time.
-- An incremental is stored as `<job ID>_<UTC time>_inc_<time of the backup it builds on>.tar`, a differential with
+- An incremental is stored as `<set ID>_<UTC time>_inc_<time of the backup it builds on>.tar`, a differential with
   `_diff_`. It holds the new and changed files, every folder, and as its last entry `.abr-changes`, which lists the
   files and folders that are gone (`R`) and files whose copy is not whole (`I`), which the next run takes again.
 - A file that cannot be read in a run, a folder that cannot be opened or a drive that is away stays in the backup as the
@@ -124,7 +141,7 @@ Every backup a file-backup job keeps is a restore point of the machine's files, 
 | `GET /api/v1/agents/registration-tokens` | `inventory.view` | Tokens that have not expired, without their values |
 | `POST /api/v1/agents/registration-tokens` | `inventory.create` | A new token, `{"valid_days": 7}`, with the install command |
 | `DELETE /api/v1/agents/registration-tokens/{id}` | `inventory.delete` | Revoke a token |
-| `POST /api/v1/jobs/file-backup` | `job.create` | A file-backup job: `name`, `agent_id`, `paths`, `excludes`, `repo` or `repo_id`, `backup_mode`, `full_every_days`, `keep`, `schedule` |
+| `POST /api/v1/jobs/file-backup` | `job.create` | A file-backup job: `name`, `agent_ids` (or one `agent_id`), `paths`, `excludes`, `repo` or `repo_id`, `backup_mode`, `full_every_days`, `keep`, `schedule` |
 | `GET /api/v1/agents/{id}/backups` | `restore.view` | The machine's stored backups, the restore points of its files |
 | `POST /api/v1/restore/files/sessions/{id}/restores` | `restore.files_restore` | Write `items` of a file-backup session to a machine: `target_folder`, `overwrite`, `agent_id` |
 

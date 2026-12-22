@@ -20,6 +20,7 @@ from python.srv.services.inventory_backup import job_settings as inventory_backu
 from python.srv.services.file_backup import job_settings as file_backup_settings
 from python.srv.services.api_errors import ApiError, api_error
 from python.srv.services.backup_copy import apply_copy_settings
+from python.srv.services.backup_mode import job_backup_mode
 from python.srv.services.engine import (
     common,
     inventory_admin,
@@ -179,12 +180,14 @@ def create_backup_job(payload: dict[str, Any]) -> dict[str, Any]:
             "synthetic_full_days": synthetic_full_days,
         }
     )
-    common._ensure(bool(vm_tokens), 422, "invalid_job", "Backup jobs require at least one VM")
     common._ensure(not any(str(existing.get("name") or "").lower() == name.lower() for existing in catalog_records(JOBS)), 409, "job_name_exists", "Job name already exists", name=name)
     repository = repository_records.resolve_repository(name=repo_name, record_id=repo_id) if (repo_name or repo_id) else repository_records._default_repository_for_job()
-    tokens = vm_tokens if isinstance(vm_tokens, list) else common._split_csv(str(vm_tokens))
+    tokens = vm_tokens if isinstance(vm_tokens, list) else common._split_csv(str(vm_tokens or ""))
     if inventory_name or inventory_id:
         inventory = inventory_records.resolve_inventory(name=inventory_name, record_id=inventory_id)
+    elif not tokens:
+        # A job may be made before there is anything to back up: its VMs, and with them its inventory, come by an edit
+        inventory = {"id": "", "name": ""}
     else:
         candidate_inventories = []
         for item in inventory_records.list_inventory_records():
@@ -202,7 +205,7 @@ def create_backup_job(payload: dict[str, Any]) -> dict[str, Any]:
         )
         inventory = candidate_inventories[0]
     inventory_tree._ensure_hosts_reach_repository(inventory["id"], repository)
-    vm_ids, vm_names = _resolve_vm_selection(str(inventory["id"]), tokens, auto_discover=True)
+    vm_ids, vm_names = _resolve_vm_selection(str(inventory["id"]), tokens, auto_discover=True) if tokens else ([], [])
     job_records._ensure_unique_vms(vm_ids, vm_names)
     job = {
         "id": str(uuid4()),
@@ -240,9 +243,16 @@ def create_backup_job(payload: dict[str, Any]) -> dict[str, Any]:
     _ensure_job_guest_consistency(job, task_parameters)
     job["retry_count"], job["retry_interval_minutes"] = backup_retries.settings_from_request(payload, {}, creating=True)
     job_records.apply_backup_mode(job, payload)
+    _apply_group_settings(job, payload)
     created = job_views.job_to_dto(job_records._persist_canonical_job(job))
     warnings = _vm_state_warnings(str(inventory["id"]), vm_ids)
     return {**created, "warnings": warnings} if warnings else created
+
+
+def _apply_group_settings(job: dict[str, Any], payload: dict[str, Any]) -> bool:
+    from python.srv.services.file_backup import job as file_backup_job
+
+    return file_backup_job.apply_group_settings(job, payload, backup_mode=job_backup_mode(job))
 
 
 def create_backup_copy_job(payload: dict[str, Any]) -> dict[str, Any]:
@@ -480,7 +490,7 @@ def create_inventory_backup_job(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def create_file_backup_job(payload: dict[str, Any]) -> dict[str, Any]:
-    """A job that has a Windows machine's agent back up folders into one repository on its schedule, daily at 22:00
+    """A job that has the agents of Windows machines, also none yet, back up folders into one repository on its schedule, daily at 22:00
     by default."""
     from python.srv.services.file_backup import job as file_backup_job
 
@@ -622,6 +632,18 @@ def create_copy_job(payload: dict[str, Any]) -> dict[str, Any]:
     }
     if source_job.get("backup_mode"):
         job["backup_mode"] = source_job["backup_mode"]
+    if job["job_type"] == "backup" and file_backup_settings.members_of(source_job):
+        # The copy's machines start with backups of their own, under set IDs of the copy
+        settings = file_backup_settings.settings_of(source_job)
+        _apply_group_settings(
+            job,
+            {
+                "file_backup": {
+                    "agent_ids": [entry["id"] for entry in file_backup_settings.members_of(source_job)],
+                    **{key: settings.get(key) for key in ("paths", "excludes", "keep", "full_every_days")},
+                }
+            },
+        )
     if not job["source_job_id"]:
         job.pop("source_job_id", None)
         job.pop("source_job_name", None)

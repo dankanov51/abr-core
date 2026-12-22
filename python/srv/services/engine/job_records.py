@@ -163,7 +163,7 @@ def normalize_job_record(record: dict[str, Any]) -> dict[str, Any]:
         inventory_backup_settings.normalize_inventory_backup_fields(
             item, lambda value: str((REPOSITORIES.get(value) or {}).get("name") or "")
         )
-    if item["job_type"] == file_backup_settings.JOB_TYPE:
+    if file_backup_settings.backs_up_files(item):
         from python.srv.core.mongo_db_wrapper import AGENTS
 
         file_backup_settings.normalize_file_backup_fields(

@@ -14,6 +14,12 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Group backups: a backup job (`POST /api/v1/jobs`, `PATCH /api/v1/jobs/{id}`) takes Windows machines with the backup
+  agent beside its VMs (`file_backup` with `agent_ids`, `paths`, `excludes`, `keep`, `full_every_days`), and a
+  file-backup job takes any number of machines (`agent_ids`). A run has a session for each machine, and each machine has
+  backups of its own. Jobs with one machine and their stored backups go on as they were.
+- Backup and file-backup jobs can be made with no VM and no machine, and get them later by an edit. Such a job does not
+  run: its schedule passes, and starting it answers 409 `job_without_machines`.
 - Backup modes of a file-backup job (`backup_mode` full, incremental or differential, `full_every_days`): the agent
   (1.3.0 or later) fetches the index of the backup it builds on and sends only what changed since. A backup is stored
   with the name of the one it builds on, `keep` keeps what the newest backups need, and a restore point opens as the
