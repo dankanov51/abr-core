@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+set -e
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+fi
+
+if [ "$1" = purge ]; then
+    rm -f /etc/altastor-backup/server.conf /etc/altastor-backup/tls/server.crt /etc/altastor-backup/tls/server.key
+    echo "Kept: /var/lib/altastor-backup, with the Initial Repo and the key of the stored passwords, the logs in" \
+        "/var/log/altastor-backup, and the database of MongoDB. Remove them by hand when nothing in them is needed."
+fi

@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# The SYS-PROTECT command line. -P keeps a folder named "python" where it is called out of the way.
+exec /opt/altastor-backup/.venv/bin/python -P -m python.cli "$@"

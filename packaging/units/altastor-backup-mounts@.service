@@ -1,0 +1,10 @@
+[Unit]
+Description=SYS-PROTECT Backup & Replication: mounts of SMB repositories, one request
+CollectMode=inactive-or-failed
+
+[Service]
+WorkingDirectory=/opt/altastor-backup
+ExecStart=/usr/bin/python3 -B -m python.srv.brokers.mounts_broker
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal

@@ -10,6 +10,9 @@ The Python core of SYS-PROTECT Backup & Replication: the BackupServer API and th
 - `python/tests` - test suite: `srv/` (server, by area: `api`, `backup`, `hyperv`, `s3`, `vcenter`, ...) and `cli/`; `manual/` holds scripts run by hand against a live server
 - `scripts` - shell scripts for the local development environment
 
+To install the server on a machine of its own, see [Installing the server](doc/Installation.md). What follows runs it
+from this source tree.
+
 ## Quick start
 
 ```bash
@@ -100,6 +103,8 @@ The suite is self-contained: it mocks the data mover and runs without MongoDB,
 VDDK, or a vCenter or Hyper-V endpoint.
 
 ## Documentation
+- [Installing the server](doc/Installation.md) - one command on Debian 13, what it installs, and how to
+  release a new version.
 - [Deployment, build, and ESXi scenario](doc/DeploymentBuildAndScenario.md) -
   runbook for preparing the environment, starting the services, and running a
   generic ESXi backup/restore scenario.

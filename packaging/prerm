@@ -1,0 +1,23 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+set -e
+
+if [ -d /run/systemd/system ]; then
+    systemctl stop altastor-backup-server.service || true
+fi
+
+if [ "$1" = remove ]; then
+    # Ends the shares and mounts of the repositories while the code that made them is still here. The backups stay.
+    cd /opt/altastor-backup
+    /usr/bin/python3 -B -m python.srv.brokers.shares_broker --close-shares || true
+    /usr/bin/python3 -B -m python.srv.brokers.mounts_broker --unmount-all || true
+    cd /
+    if [ -d /run/systemd/system ]; then
+        systemctl disable --quiet --now altastor-backup-shares.socket altastor-backup-mounts.socket || true
+        systemctl disable --quiet altastor-backup-server.service || true
+    fi
+fi
+
+# What postinst compiled is not in the package's list of files.
+find /opt/altastor-backup -name '*.pyc' -type f -delete 2>/dev/null || true
+find /opt/altastor-backup -name __pycache__ -type d -empty -delete 2>/dev/null || true

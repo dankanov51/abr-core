@@ -1,0 +1,12 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: SYS-PROTECT Backup & Replication, based on AltaStor Backup & Replication
+Source: https://github.com/dankanov51/abr-core
+
+Files: *
+Copyright: 2026 Norvitex OÜ (AltaStor.com) and the SYS-PROTECT contributors
+License: Apache-2.0
+ The licence is in /usr/share/common-licenses/Apache-2.0, and the attributions in NOTICE beside this file.
+ .
+ The disk tools contain third-party software under its own licences: see abr-disk-tools/THIRD-PARTY-NOTICES.md
+ beside this file, and /opt/altastor-backup/tools/librevddk/THIRD-PARTY-NOTICES. The Python modules in
+ /opt/altastor-backup/.venv keep their licences in their .dist-info folders.

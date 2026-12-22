@@ -1,0 +1,15 @@
+Package: altastor-backup-server
+Version: @VERSION@
+Architecture: amd64
+Maintainer: SYS-PROTECT <dankanov51@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: @SHLIBS@, python3 (>= 3.13), python3 (<< 3.14), python3-guestfs, nbdkit, apprise (>= 1.9), adduser, acl, ca-certificates, cifs-utils, msitools, ntfs-3g, samba, samba-common-bin, smbclient, util-linux
+Recommends: mongodb-org-server
+Section: admin
+Priority: optional
+Homepage: https://github.com/dankanov51/abr-core
+Description: SYS-PROTECT Backup & Replication server
+ Backs up and restores the virtual machines of Hyper-V, VMware and Proxmox VE,
+ and the files of Windows machines. This package holds the server, its web
+ console, the abr command line, the disk tools and the Windows agent.
+ It is based on AltaStor Backup & Replication.
