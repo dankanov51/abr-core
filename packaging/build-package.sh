@@ -173,6 +173,7 @@ build_deb() {
 
   install -D -m 0755 "${REPO_ROOT}/packaging/abr" "${root}/usr/bin/abr"
   install -D -m 0644 -t "${root}/usr/lib/systemd/system" "${REPO_ROOT}"/packaging/units/*
+  install -D -m 0644 "${REPO_ROOT}/packaging/tmpfiles.conf" "${root}/usr/lib/tmpfiles.d/altastor-backup-server.conf"
 
   install -m 0644 "${REPO_ROOT}/LICENSE" "${REPO_ROOT}/NOTICE" "${REPO_ROOT}/packaging/copyright" "${doc}/"
   cp -r "${OUT}/tools/share/doc/abr-disk-tools" "${doc}/abr-disk-tools"
