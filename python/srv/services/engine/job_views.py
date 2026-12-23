@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from python.srv.core.mongo_db_wrapper import HYPERVISORS, TASKS
@@ -163,24 +164,31 @@ def _worse(first: str, second: str) -> str:
 
 
 def job_run_summary(job: dict[str, Any]) -> dict[str, Any] | None:
+    """The job's last run over all its VMs. A VM whose backup failed counts as failed at once, also while a retry of it
+    is still to come: `retry_at` then says when, and the run is not over before that."""
     run = job.get("last_run")
     if not isinstance(run, dict) or not run.get("id"):
         return None
     vms: dict[str, dict[str, Any]] = {}
     finished: list[str] = []
+    retries: list[datetime] = []
     for session_id in run.get("session_ids") or []:
         task = TASKS.get(str(session_id))
         if not isinstance(task, dict) or task.get("retried_by"):
             continue
         session = session_records.session_to_dto(task, include_logs=False)
-        result = "running" if backup_retries.retry_pending(task) else _session_run_result(task)
+        result = _session_run_result(task)
+        retry_at = backup_retries.retry_due_at(task)
         vm_key = str(task.get("resource_external_id") or session_id)
         entry = vms.setdefault(
             vm_key,
-            {"vm_id": session.get("vm_id"), "vm_name": session.get("vm_name"), "result": result, "session_ids": [], "message": None},
+            {"vm_id": session.get("vm_id"), "vm_name": session.get("vm_name"), "result": result, "session_ids": [], "message": None, "retry_at": None},
         )
         entry["session_ids"].append(str(session_id))
         entry["result"] = _worse(entry["result"], result)
+        if retry_at is not None:
+            entry["retry_at"] = retry_at.isoformat()
+            retries.append(retry_at)
         if result in {"failed", "stopped"} and not entry["message"]:
             errors = session.get("errors") or []
             entry["message"] = session.get("message") or (errors[0].get("message") if errors and isinstance(errors[0], dict) else None)
@@ -192,6 +200,7 @@ def job_run_summary(job: dict[str, Any]) -> dict[str, Any] | None:
             "trigger": run.get("trigger"),
             "started_at": run.get("started_at"),
             "finished_at": run.get("started_at"),
+            "retry_at": None,
             "result": "failed",
             "message": run["error"],
             "vm_count": 0,
@@ -210,6 +219,7 @@ def job_run_summary(job: dict[str, Any]) -> dict[str, Any] | None:
         "trigger": run.get("trigger"),
         "started_at": run.get("started_at"),
         "finished_at": max(finished) if result != "running" and finished else None,
+        "retry_at": min(retries).isoformat() if retries else None,
         "result": result,
         "vm_count": len(vms),
         "succeeded": counts["success"] + counts["warning"],

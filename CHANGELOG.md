@@ -20,6 +20,7 @@ All notable changes to this project are documented in this file.
   backup keeps (`esxi_vm_files` in the manifest) and writes its disks over SFTP. `POST /api/v1/inventories` and
   `abr inventory add` take the type with `ssh_port`; the inventory is a `vsphere` one with `via_ssh`, and the host's SSH
   key is pinned. In-place restores and replicas to such a host are refused. The type `vsphere` is unchanged.
+- A guide for administrators in German, from the installation to troubleshooting: [doc/de](doc/de/README.md).
 - SMB repositories take SMB 3.0 and 3.0.2 beside 3.1.1, always encrypted as before, and SMB 2 for file servers too old
   for that: `smb_version` 2 (`POST`/`PATCH /api/v1/repositories`, `/test-smb`, `abr repo add` and `edit --smb-version 2`)
   opens the share with SMB 2.1 or 2.0, signed but not encrypted. It is only used where the repository says so; a server
@@ -385,6 +386,12 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A job whose backup failed no longer shows its last run as running until the last retry, half an hour later by default:
+  `last_run` says `failed` at once, with the time of the next attempt in the new `retry_at` (the run's and each VM's),
+  and `abr job info` shows both. The `job.failed` message still comes once, after the last attempt.
+- A VMware host whose license does not allow backups, such as an ESXi host with the free license, is no longer tried
+  again: the run ends failed at once, and the error says so in a sentence instead of the dump of the
+  `vim.fault.RestrictedVersion` object.
 - Hyper-V: a backup or restore no longer fails with `Bad HTTP response returned from the server. Code: 400` when one of
   its disks is done more than two minutes before another. Windows closes a WinRM connection that is idle for that long,
   and the next command on it, such as turning the checkpoint into a reference point, could not be read by the host. The

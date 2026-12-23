@@ -77,7 +77,8 @@ def _last_run_text(run: object, *, of_vms: bool = True) -> str:
         return "Success" if total == 1 else f"Success ({total} VMs)"
     if result == "warning":
         return f"Warning ({int(run.get('warning') or 0)} of {total} VMs with warnings)"
-    return f"{result.capitalize()} ({int(run.get(result) or 0)} of {total} VMs {result})"
+    text = f"{result.capitalize()} ({int(run.get(result) or 0)} of {total} VMs {result})"
+    return f"{text}, next attempt at {run['retry_at']}" if run.get("retry_at") else text
 
 
 def _names(items: Any) -> str:

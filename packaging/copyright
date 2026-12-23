@@ -8,5 +8,6 @@ License: Apache-2.0
  The licence is in /usr/share/common-licenses/Apache-2.0, and the attributions in NOTICE beside this file.
  .
  The disk tools contain third-party software under its own licences: see abr-disk-tools/THIRD-PARTY-NOTICES.md
- beside this file, and /opt/altastor-backup/tools/librevddk/THIRD-PARTY-NOTICES. The Python modules in
+ beside this file, and /opt/altastor-backup/tools/librevddk/THIRD-PARTY-NOTICES. So does the web console: see
+ /opt/altastor-backup/web/dist/THIRD-PARTY-NOTICES.txt. The Python modules in
  /opt/altastor-backup/.venv keep their licences in their .dist-info folders.

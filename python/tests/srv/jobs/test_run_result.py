@@ -273,6 +273,10 @@ class CliLastResultTests(unittest.TestCase):
 
     def test_the_result_reads_as_text(self) -> None:
         self.assertEqual(_last_run_text(self.RUN), "Failed (1 of 3 VMs failed)")
+        self.assertEqual(
+            _last_run_text({**self.RUN, "retry_at": "2026-11-23T12:10:00+00:00"}),
+            "Failed (1 of 3 VMs failed), next attempt at 2026-11-23T12:10:00+00:00",
+        )
         self.assertEqual(_last_run_text({**self.RUN, "result": "running", "running": 1}), "Running (2/3 VMs done)")
         self.assertEqual(_last_run_text({**self.RUN, "result": "success", "vm_count": 1}), "Success")
         self.assertEqual(_last_run_text({**self.RUN, "result": "warning", "warning": 1}), "Warning (1 of 3 VMs with warnings)")

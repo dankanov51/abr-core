@@ -170,12 +170,18 @@ class RetryDecisionTests(unittest.TestCase):
 
         self.assertEqual((retry["parameters"]["vsphere_transport"], retry["parameters"]["vsphere_api_source"]), ("soap", "job"))
 
-    def test_the_run_waits_for_its_retries_and_ends_with_the_last_attempt(self) -> None:
+    def test_a_failed_run_shows_failed_while_its_retry_is_to_come_and_ends_with_the_last_attempt(self) -> None:
         _failed("t1", "job-1")
 
-        self.assertEqual(job_views.job_run_summary(JOBS["job-1"])["result"], "running")
+        due = (FINISHED + timedelta(minutes=10)).isoformat()
+        waiting = job_views.job_run_summary(JOBS["job-1"])
+        self.assertEqual((waiting["result"], waiting["failed"], waiting["running"]), ("failed", 1, 0))
+        self.assertEqual((waiting["retry_at"], waiting["vms"][0]["retry_at"]), (due, due))
+        self.assertEqual(waiting["vms"][0]["message"], "the host did not answer")
 
         [retry] = backup_retries.start_due_retries(FINISHED + timedelta(minutes=10))
+        again = job_views.job_run_summary(JOBS["job-1"])
+        self.assertEqual((again["result"], again["retry_at"]), ("running", None))
         TASKS[retry["id"]] = {**TASKS[retry["id"]], "status": "completed", "result": {"finished_at": "2026-11-23T12:20:00+00:00"}}
 
         summary = job_views.job_run_summary(JOBS["job-1"])
@@ -184,7 +190,8 @@ class RetryDecisionTests(unittest.TestCase):
     def test_a_run_whose_last_attempt_failed_ends_failed(self) -> None:
         _failed("t1", "job-1", attempt=4)
 
-        self.assertEqual(job_views.job_run_summary(JOBS["job-1"])["result"], "failed")
+        summary = job_views.job_run_summary(JOBS["job-1"])
+        self.assertEqual((summary["result"], summary["retry_at"]), ("failed", None))
 
     def test_the_failed_mail_comes_after_the_last_attempt_and_names_the_attempts(self) -> None:
         from python.srv.services import notification_detectors
@@ -248,6 +255,7 @@ class RefusedFailureTests(unittest.TestCase):
             "Hyper-V": HyperVAuthError("hv-01", "admin"),
             "Proxmox VE": PveAuthError("GET /nodes: authentication failure", status=401, path="/nodes"),
             "an unreadable stored password": StoredCredentialUnreadable("the credential key changed"),
+            "a license without backups": wrapped(vim.fault.RestrictedVersion(msg="Current license prohibits it.")),
             "a wrapped vCenter refusal": wrapped(vim.fault.InvalidLogin(msg="no")),
         }
         for label, exc in refused.items():

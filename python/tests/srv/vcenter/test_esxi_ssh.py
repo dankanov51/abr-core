@@ -11,6 +11,7 @@ import struct
 import tempfile
 import threading
 import unittest
+import uuid
 import zlib
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -40,7 +41,7 @@ class NbdServer:
     def __init__(self, folder: Path, image: bytes, *, fail_at: int | None = None) -> None:
         self.image = image
         self.fail_at = fail_at
-        self.path = str(folder / f"nbd-{id(self)}.sock")
+        self.path = str(folder / f"nbd-{uuid.uuid4().hex[:12]}.sock")
         self._listener = socket.socket(socket.AF_UNIX)
         self._listener.bind(self.path)
         self._listener.listen(1)
