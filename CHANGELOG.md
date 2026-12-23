@@ -14,6 +14,8 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Large disks on a slow NAS are no longer stopped by the time limit of a disk: it assumes 2 MB/s instead of 10
+  (`BACKUPSERVER_VCENTER_MIN_TRANSFER_MBPS`). An old NAS writes encrypted SMB 3 at 4 to 5 MB/s.
 - A VMware backup or restore whose NAS does not answer for a while is no longer stopped after 180 seconds with "Lost the
   connection to ESXi host": while the repository holds the data mover up it waits up to
   `BACKUPSERVER_REPOSITORY_STALL_SECONDS` (900), says so in the session, and then names the repository.
