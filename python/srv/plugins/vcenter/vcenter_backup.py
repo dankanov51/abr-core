@@ -1459,8 +1459,10 @@ def _run_watched_disk_tool(
     runner: Callable[..., Any] | None = None,
     **kwargs: Any,
 ):
-    """Runs the data mover and gives up on it when no data moves for BACKUPSERVER_DATA_PATH_STALL_SECONDS."""
+    """Runs the data mover and gives up on it when no data moves for BACKUPSERVER_DATA_PATH_STALL_SECONDS, or for
+    BACKUPSERVER_REPOSITORY_STALL_SECONDS while the repository holds it up."""
     limit = env_int("BACKUPSERVER_DATA_PATH_STALL_SECONDS")
+    repository_limit = env_int("BACKUPSERVER_REPOSITORY_STALL_SECONDS")
     host_text = f"ESXi host {data_host}" if data_host else "the ESXi host"
 
     def on_stall(idle_seconds: float) -> None:
@@ -1479,9 +1481,45 @@ def _run_watched_disk_tool(
             }
         )
 
+    def on_repository_stall(idle_seconds: float) -> None:
+        if progress_callback is None:
+            return
+        progress_callback(
+            {
+                "stage": "transfer",
+                "message": (
+                    f"The repository has not answered for {int(idle_seconds)}s while {activity} {disk_label}; "
+                    f"waiting up to {repository_limit}s for it to come back"
+                ),
+                "updated_at": utc_now(),
+                "worker_mode": "vcenter-abr-vmdk-tool",
+            }
+        )
+
     try:
-        return run_disk_tool_process(runner or run_capped, command, stall_seconds=limit, on_stall=on_stall, **kwargs)
+        return run_disk_tool_process(
+            runner or run_capped,
+            command,
+            stall_seconds=limit,
+            on_stall=on_stall,
+            storage_stall_seconds=repository_limit,
+            on_storage_stall=on_repository_stall,
+            **kwargs,
+        )
     except DataPathStalled as exc:
+        if exc.on_storage:
+            logger.error(
+                "The repository did not answer for %ds while %s %s (%s); stopped the data mover.",
+                int(exc.idle_seconds),
+                activity,
+                disk_label,
+                datastore_path,
+            )
+            raise VCenterBackupError(
+                f"The repository did not answer for {int(exc.idle_seconds)}s while {activity} {disk_label} "
+                f"({datastore_path}), so the {run} was stopped. Check the NAS or disk that holds the repository, and "
+                "the network to it"
+            ) from exc
         logger.error(
             "Data path to %s lost while %s %s (%s): no data for %ds; stopped the data mover. %s",
             host_text,
