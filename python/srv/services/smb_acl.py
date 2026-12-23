@@ -31,6 +31,7 @@ from typing import Any, Iterable
 
 from ..core.server_defaults import env_int
 from ..core.share_accounts import account_parts
+from ..core.smb_version import SMB2, smb_version
 
 READ_EXECUTE = 0x1200A9
 MODIFY = 0x1301BF
@@ -243,6 +244,7 @@ class ShareAccess:
     username: str
     domain: str
     password: str
+    encrypted: bool = True
 
     @classmethod
     def of(cls, repository: dict[str, Any], *, account: str, password: str) -> "ShareAccess":
@@ -256,7 +258,12 @@ class ShareAccess:
         if not user or not password:
             raise SmbAclError(f"Repository {repository.get('name')} has no account to work on its share with")
         root = Path(str(repository.get("path") or "")).expanduser().resolve()
-        return cls(server, parts[0], tuple(parts[1:]), root, user, domain, str(password))
+        return cls(server, parts[0], tuple(parts[1:]), root, user, domain, str(password), smb_version(repository) != SMB2)
+
+    @property
+    def protection(self) -> str:
+        """SMB 2 has no encryption, only signing."""
+        return f"--client-protection={'encrypt' if self.encrypted else 'sign'}"
 
     @property
     def service(self) -> str:
@@ -353,7 +360,7 @@ class Smbcacls:
                 self.access.remote_path(local),
                 "-A",
                 str(self._auth),
-                "--client-protection=encrypt",
+                self.access.protection,
                 *options,
             ],
             what,
@@ -398,7 +405,7 @@ class Smbcacls:
                 self.access.server,
                 "-A",
                 str(self._auth),
-                "--client-protection=encrypt",
+                self.access.protection,
                 "-c",
                 f'lookupnames "{name}"',
             ],
@@ -459,7 +466,7 @@ def smbclient(acl: Smbcacls, commands: str, what: str) -> ProbeRefusal | None:
         acl.access.service,
         "-A",
         str(acl._auth),
-        "--client-protection=encrypt",
+        acl.access.protection,
         "-c",
         commands,
     ]

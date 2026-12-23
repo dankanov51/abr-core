@@ -69,6 +69,7 @@ def _create_managed_smb_repository(
     record_id = str(uuid4())
     repository_mounts.mount_arguments(record_id, str(server), str(share), str(username), str(password))
     probe = {"id": record_id, "name": name, "type": "smb", "metadata": {"server": server, "share": share, "username": username, "password": password}}
+    repository_checks.set_smb_version(probe, payload)
     session_lock.apply_host_account(common._json_clone(probe), payload)
     refuse_unstorable_repository_secrets(probe, None)
     repository_mounts.mount(probe)
@@ -206,6 +207,7 @@ def create_repository_record(
             }
         ),
     }
+    repository_checks.set_smb_version(record, payload)
     session_lock.apply_host_account(record, payload)
     create_bucket = bool(payload.get("create_bucket"))
     bucket_was_missing = (
@@ -406,6 +408,8 @@ def edit_repository_record(record_id: str, payload: dict[str, Any]) -> dict[str,
                     conflicting_repository=conflict.get("name"),
                     path=updated.get("path"),
                 )
+    if repository_checks.set_smb_version(updated, payload):
+        changed = True
     if session_lock.apply_host_account(updated, payload):
         changed = True
     common._ensure(changed, 422, "invalid_repository", "repo edit requires at least one editable option")

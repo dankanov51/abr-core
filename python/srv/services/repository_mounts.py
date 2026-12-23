@@ -18,6 +18,7 @@ from python.srv.core import broker_client
 from python.srv.core.credential_encryption import is_encrypted
 from python.srv.core.mongo_db_wrapper import REPOSITORIES, catalog_records
 from python.srv.core.server_defaults import env_int
+from python.srv.core.smb_version import SMB2, SMB3, smb_version
 from python.srv.core.utils import utc_now
 from python.srv.services.api_errors import ApiError, api_error
 from python.srv.services.share_mount import (
@@ -92,7 +93,9 @@ def account_and_domain(username: str) -> tuple[str, str]:
     return user, domain
 
 
-def mount_arguments(repository_id: str, server: str, share: str, username: str, password: str, *, trial: bool = False) -> dict[str, Any]:
+def mount_arguments(
+    repository_id: str, server: str, share: str, username: str, password: str, *, trial: bool = False, version: str = SMB3
+) -> dict[str, Any]:
     share_name, subfolder = share_and_subfolder(share)
     user, domain = account_and_domain(username)
     arguments: dict[str, Any] = {
@@ -108,6 +111,8 @@ def mount_arguments(repository_id: str, server: str, share: str, username: str, 
         arguments["domain"] = domain
     if trial:
         arguments["trial"] = True
+    if version == SMB2:
+        arguments["smb_version"] = SMB2
     return arguments
 
 
@@ -242,6 +247,7 @@ def mount(record: dict[str, Any], *, trial: bool = False) -> dict[str, Any]:
         str(metadata.get("username") or ""),
         _password(record),
         trial=trial,
+        version=smb_version(record),
     )
     try:
         return call("mount", arguments)
@@ -292,7 +298,7 @@ def refuse_path_edit(record: dict[str, Any], payload: dict[str, Any]) -> None:
 
 def _mount_fields(record: dict[str, Any]) -> tuple[str, ...]:
     metadata = _metadata(record)
-    return tuple(str(metadata.get(name) or "") for name in ("server", "share", "username", "password"))
+    return (*(str(metadata.get(name) or "") for name in ("server", "share", "username", "password")), smb_version(record))
 
 
 def _relative_point_files(record: dict[str, Any]) -> list[Path]:

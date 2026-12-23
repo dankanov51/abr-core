@@ -844,6 +844,9 @@ class RepositoryDTO(_LenientModel):
     initial: bool = Field(default=False, description="true for the Initial Repo, the local repository the server made at its first start")
     support_hyperv: bool = Field(default=False, description="true while this server shares the repository's folder over SMB (a shared local repository; its type is then smb)")
     host_username: DocStrOrNull = Field(default=None, description="smb: the host account, when the repository has one")
+    smb_version: DocStrOrNull = Field(
+        default=None, description="smb: 3 (SMB 3, encrypted) or 2 (SMB 2, not encrypted); absent for other repositories"
+    )
     session_lock: RepositorySessionLockDTO | None = Field(
         default=None,
         description=(
@@ -1374,6 +1377,10 @@ REPOSITORY_HOST_USERNAME = (
     "needs share permission Change and Read on the repository's folder, and must differ from username. An empty "
     "string removes it"
 )
+REPOSITORY_SMB_VERSION = (
+    "smb: 3 (the default) opens the share with SMB 3.0 or later, always encrypted. 2 is for file servers too old for that: "
+    "SMB 2 is signed but not encrypted, so the backups cross the network readable; it is never used unless given"
+)
 REPOSITORY_HOST_PASSWORD = (
     "smb: the password of the host account; required with it. It is stored encrypted and never returned"
 )
@@ -1390,6 +1397,7 @@ class CreateRepositoryRequest(_LenientModel):
     password: LaxStr | None = Field(default=None, description=REPOSITORY_PASSWORD)
     host_username: LaxStr | None = Field(default=None, description=REPOSITORY_HOST_USERNAME)
     host_password: LaxStr | None = Field(default=None, description=REPOSITORY_HOST_PASSWORD)
+    smb_version: LaxStr | None = Field(default=None, description=REPOSITORY_SMB_VERSION)
     description: LaxStr | None = Field(default=None, description="Free text in any script, one line without control characters")
     s3: Annotated[SkipValidation[S3Request] | None, _checked_booleans(S3Request)] = None
     bucket: LaxStr | None = None
@@ -1429,6 +1437,7 @@ class UpdateRepositoryRequest(_LenientModel):
     password: LaxStr | None = Field(default=None, description=REPOSITORY_PASSWORD)
     host_username: LaxStr | None = Field(default=None, description=REPOSITORY_HOST_USERNAME)
     host_password: LaxStr | None = Field(default=None, description=REPOSITORY_HOST_PASSWORD)
+    smb_version: LaxStr | None = Field(default=None, description=REPOSITORY_SMB_VERSION)
     description: LaxStr | None = Field(default=None, description="Free text in any script, one line without control characters")
     s3: Annotated[SkipValidation[S3Request] | None, _checked_booleans(S3Request)] = None
     bucket: LaxStr | None = None

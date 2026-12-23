@@ -236,6 +236,31 @@ class CreateTests(_MountsCase):
         self.assertIn("the user name or password is wrong", error.message)
         self.assertEqual(REPOSITORIES, {})
 
+    def test_smb3_is_the_default_and_smb2_only_when_given(self) -> None:
+        created = self.add()
+        self.assertEqual(created["smb_version"], "3")
+        self.assertNotIn("smb_version", self.mount_arguments()[0])
+
+        old = self.add(name="Old NAS", address="\\\\old.example\\backups", smb_version="2")
+        self.assertEqual(old["smb_version"], "2")
+        self.assertEqual(self.mount_arguments()[-1]["smb_version"], "2")
+
+        error = self.refused(lambda: self.add(name="Older", address="\\\\older.example\\backups", smb_version="1"))
+        self.assertEqual((error.status_code, error.code), (422, "invalid_repository"))
+
+    def test_an_edit_of_the_smb_version_mounts_the_share_again(self) -> None:
+        created = self.add()
+        self.broker.calls.clear()
+
+        edited = engine_repository_admin.edit_repository_record(created["id"], {"smb_version": "2"})
+        self.assertEqual(edited["smb_version"], "2")
+        self.assertEqual(self.broker.operations(), ["mount.trial", "unmount.trial", "unmount", "mount"])
+        self.assertEqual({arguments.get("smb_version") for arguments in self.mount_arguments()}, {"2"})
+
+        self.broker.calls.clear()
+        self.assertEqual(engine_repository_admin.edit_repository_record(created["id"], {"smb_version": "3"})["smb_version"], "3")
+        self.assertEqual({arguments.get("smb_version") for arguments in self.mount_arguments()}, {None})
+
     def test_an_absent_broker_is_named(self) -> None:
         self.broker.refuse["mount"] = broker_client.BrokerUnavailable("nothing listens on /run/altastor-backup-mounts.sock")
 

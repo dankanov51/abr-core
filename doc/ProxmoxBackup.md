@@ -464,7 +464,9 @@ of their own.
   process ends, also after a crash or a stopped task, so no mount is left behind.
 - **Own connection.** Each process opens its own SMB connection and session (`nosharesock`): a VM with four disks uses
   four connections while it is backed up.
-- **Encrypted.** Every mount asks for SMB 3.1.1 with `seal`, SMB encryption.
+- **Encrypted.** Every mount asks for SMB 3.0 or later with `seal`, SMB encryption. A repository on SMB 2
+  (`--smb-version 2`, for old file servers) is mounted with SMB 2.1 and is not encrypted; a server that only has
+  SMB 2.0 cannot be used by the nodes.
 - **Read-only for restores.** A restore only reads, but the mount covers the whole share, other VMs' backups included,
   so nbdkit gets it read-only.
 - **Account and password.** The nodes use the repository's account, or its host account (`--host-user`) when it has

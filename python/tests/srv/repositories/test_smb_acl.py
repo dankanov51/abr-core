@@ -254,6 +254,12 @@ class SmbcaclsTests(unittest.TestCase):
         self.assertNotIn("core-secret", " ".join(fake.calls[0]))
         self.assertIn("--client-protection=encrypt", fake.calls[0])
 
+    def test_a_share_on_smb2_is_signed_as_it_cannot_be_encrypted(self) -> None:
+        repository = {"path": "/x", "metadata": {"server": "nas", "share": "s", "smb_version": "2"}}
+
+        self.assertEqual(ShareAccess.of(repository, account="a", password="p").protection, "--client-protection=sign")
+        self.assertEqual(self.access.protection, "--client-protection=encrypt")
+
     def test_opening_writes_the_dacl_alone(self) -> None:
         fake = self.server(**{"altastor\\web\\task-1": SAMBA_SESSION})
 

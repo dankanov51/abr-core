@@ -38,6 +38,7 @@ class FakeMounts:
         self.calls: list[list[str]] = []
         self.environments: list[dict[str, str]] = []
         self.passwords: list[bytes] = []
+        self.mount_results: list[tuple[int, str]] = []
         self.mount_result: tuple[int, str] = (0, "")
         self.mount_lands = True
         self.busy: set[str] = set()
@@ -70,7 +71,7 @@ class FakeMounts:
         if argv[0] == "mount.cifs":
             fd = int(kwargs["env"]["PASSWD_FD"])
             self.passwords.append(os.read(fd, 4096))
-            code, stderr = self.mount_result
+            code, stderr = self.mount_results.pop(0) if self.mount_results else self.mount_result
             if code == 0 and self.mount_lands:
                 self.mounts.append((argv[2], "cifs", argv[1]))
                 self.write()
@@ -119,7 +120,7 @@ class MountTests(_Case):
         self.assertEqual(
             argv[4].split(","),
             [
-                "vers=3.1.1", "seal", f"uid={account.pw_uid}", f"gid={account.pw_gid}", "file_mode=0640", "dir_mode=0750",
+                "vers=3", "seal", f"uid={account.pw_uid}", f"gid={account.pw_gid}", "file_mode=0640", "dir_mode=0750",
                 "iocharset=utf8", "nosuid", "nodev", "noexec", "soft", "username=backup", "domain=CORP",
             ],
         )
@@ -171,6 +172,41 @@ class MountTests(_Case):
                 self.assertIn(words, error.message)
                 self.assertNotIn("Refer to the mount.cifs", error.message)
                 self.assertFalse(self.point().exists())
+
+    def protocols(self) -> list[list[str]]:
+        return [argv[4].split(",")[:2] for argv in self.fake.calls]
+
+    def test_a_server_without_smb3_encryption_is_never_mounted_with_smb2_unasked(self) -> None:
+        self.fake.mount_result = (32, "mount error(95): Operation not supported\n")
+
+        error = self.refused(self.mount, REFUSED)
+
+        self.assertIn("does not offer SMB 3 with encryption", error.message)
+        self.assertEqual(self.protocols(), [["vers=3", "seal"]])
+
+    def test_smb2_is_signed_and_tries_2_0_only_where_2_1_is_not_offered(self) -> None:
+        self.mount(smb_version="2")
+        self.assertEqual(self.protocols(), [["vers=2.1", "sign"]])
+
+        mounts_broker.unmount_share(self.system, {"repository_id": REPOSITORY})
+        self.fake.calls.clear()
+        self.fake.mount_results = [(32, "mount error(95): Operation not supported\n")]
+        self.mount(smb_version="2")
+        self.assertEqual(self.protocols(), [["vers=2.1", "sign"], ["vers=2.0", "sign"]])
+        self.assertEqual(set(self.fake.passwords), {PASSWORD.encode()})
+
+    def test_a_refused_smb2_mount_is_not_tried_again_and_names_required_encryption(self) -> None:
+        self.fake.mount_result = (32, "mount error(13): Permission denied\n")
+
+        error = self.refused(lambda: self.mount(smb_version="2"), REFUSED)
+
+        self.assertIn("requires encryption", error.message)
+        self.assertEqual(len(self.fake.calls), 1)
+
+    def test_another_smb_version_is_refused(self) -> None:
+        for version in ("1", "1.0", "3,guest"):
+            self.refused(lambda version=version: self.mount(smb_version=version))
+        self.assertEqual(self.fake.calls, [])
 
     def test_a_mount_that_reports_success_but_mounts_nothing_fails(self) -> None:
         self.fake.mount_lands = False

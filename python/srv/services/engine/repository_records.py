@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from python.srv.core.mongo_db_wrapper import REPOSITORIES, catalog_records
+from python.srv.core.smb_version import smb_version
 from python.srv.core.storage_tool import (
     IMMUTABILITY_MODES,
     IMMUTABILITY_RETENTION_SCOPES,
@@ -147,6 +148,8 @@ def normalize_repository_record(record: dict[str, Any]) -> dict[str, Any]:
         item["username"] = metadata.get("username")
     if metadata.get("host_username"):
         item["host_username"] = metadata.get("host_username")
+    if repo_type == "smb" and not metadata.get("support_hyperv"):
+        item["smb_version"] = smb_version(item)
     item["session_lock"] = session_lock.protection_view(item)
     if metadata.get("description") is not None:
         item["description"] = metadata.get("description")

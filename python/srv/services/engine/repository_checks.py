@@ -13,6 +13,8 @@ from typing import Any
 from uuid import uuid4
 
 from python.srv.core.mongo_db_wrapper import BACKUPS, catalog_records
+from python.srv.core.smb_version import FIELD as SMB_VERSION
+from python.srv.core.smb_version import apply_smb_version, smb_version
 from python.srv.core.storage_tool import (
     extract_s3_config,
     group_may_write,
@@ -205,6 +207,18 @@ def _ensure_appliance_folder(repo_type: str, path: str) -> None:
         "give the share itself as address, or as server and share",
         path=path,
     )
+
+
+def set_smb_version(record: dict[str, Any], payload: dict[str, Any]) -> bool:
+    """Puts a request's smb_version into a repository record; whether one was given."""
+    if payload.get(SMB_VERSION) is None:
+        return False
+    if str(record.get("type") or "") != "smb":
+        raise api_error(422, "invalid_repository", "smb_version is only for smb repositories")
+    try:
+        return apply_smb_version(record["metadata"], payload)
+    except ValueError as exc:
+        raise api_error(422, "invalid_repository", str(exc)) from exc
 
 
 def _ensure_mountable_share(server: str | None, share: str | None, username: str | None, password: str | None) -> None:
@@ -453,6 +467,7 @@ def test_smb_connection(payload: dict[str, Any]) -> dict[str, Any]:
         "path": path,
         "metadata": {"server": server, "share": share, "username": payload.get("username"), "password": payload.get("password")},
     }
+    set_smb_version(record, payload)
     session_lock.apply_host_account(record, payload)
     result = _with_session_lock_check(
         _with_share_account(_verify_local_repository(record, check_backups=False), record), record
@@ -482,6 +497,7 @@ def _test_mounted_smb_share(
         "type": "smb",
         "metadata": {"server": server, "share": share, "username": username, "password": password, "managed_mount": True},
     }
+    set_smb_version(probe, payload or {})
     session_lock.apply_host_account(probe, payload or {})
     mounted = repository_mounts.mount(probe, trial=True)
     try:
@@ -541,6 +557,7 @@ def _repository_connection_identity(record: dict[str, Any]) -> tuple[str, ...]:
         str(metadata.get("password") or ""),
         str(metadata.get("host_username") or ""),
         str(metadata.get("host_password") or ""),
+        smb_version(record),
     )
 
 
