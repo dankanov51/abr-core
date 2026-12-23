@@ -27,6 +27,7 @@ from ...core.storage_tool import (
     disk_tool_has_soap_api,
 )
 from ...core.utils import utc_now
+from . import esxi_ssh
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +109,13 @@ def _metadata(record: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def inventory_transport_setting(record: dict[str, Any] | None) -> str | None:
-    """The inventory's own transport, or None when it uses the server-wide default."""
+    """The inventory's own transport, or None when it uses the server-wide default.
+
+    An ESXi host whose VMs are changed over SSH is read over the VDDK: without a vCenter it exports no snapshot over
+    SOAP.
+    """
+    if esxi_ssh.uses_ssh(record):
+        return VDDK
     value = str(_metadata(record).get("vsphere_transport") or "")
     return value if value in TRANSPORTS else None
 

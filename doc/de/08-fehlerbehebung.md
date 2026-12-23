@@ -40,7 +40,7 @@ Mehr Meldungen stehen in [HyperVBackup.md](../HyperVBackup.md#troubleshooting) (
 
 | Meldung | Lösung |
 | --- | --- |
-| `RestrictedVersion` | Der Host hat die [kostenlose ESXi-Lizenz](03-umgebungen.md#vmware-vcenter-und-esxi). Backups sind damit nicht möglich |
+| `RestrictedVersion` | Der Host hat die [kostenlose ESXi-Lizenz](03-umgebungen.md#vmware-vcenter-und-esxi). Fügen Sie ihn als „VMware Standalone - SSH“ hinzu |
 | `The VDDK transport is not available` | Unter **Settings > VMware** als **Default API** LibreVDDK wählen |
 
 ## Proxmox VE

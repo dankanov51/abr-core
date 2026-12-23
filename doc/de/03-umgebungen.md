@@ -47,14 +47,27 @@ Details: [HyperVBackup.md](../HyperVBackup.md) (Englisch).
 
 - **VMware vCenter:** für alle ESXi-Hosts, die ein vCenter verwaltet.
 - **VMware ESXi (standalone):** für einen einzelnen Host ohne vCenter, mit seiner eigenen Adresse und dem `root`-Konto.
+- **VMware Standalone - SSH:** für einen einzelnen Host mit der kostenlosen ESXi-Lizenz, siehe unten.
 
 Schalten Sie **Skip TLS verification** ein, wenn der Host sein ursprüngliches, selbst ausgestelltes Zertifikat verwendet.
 
-> **Die kostenlose ESXi-Lizenz reicht nicht.** Sie erlaubt über die VMware-Schnittstelle nur Lesezugriff. Der Host lässt
-> sich zwar hinzufügen, ein Backup kann aber keinen Snapshot anlegen und schlägt fehl, zum Beispiel mit
-> `RestrictedVersion`. Die Lizenz steht im ESXi Host Client unter **Verwalten > Lizenzierung**; die kostenlose heißt
-> „vSphere 8 Hypervisor“ (bei Version 7 entsprechend). Dateien in Windows-VMs können Sie trotzdem mit dem
-> [Windows-Agent](04-windows-agent.md) sichern.
+> **Kostenlose ESXi-Lizenz: Host als „VMware Standalone - SSH“ hinzufügen.** Diese Lizenz erlaubt über die
+> VMware-Schnittstelle nur Lesezugriff. Als „VMware ESXi (standalone)“ lässt sich der Host zwar hinzufügen, ein Backup
+> schlägt aber fehl, zum Beispiel mit `RestrictedVersion`. Die Lizenz steht im ESXi Host Client unter
+> **Verwalten > Lizenzierung**; die kostenlose heißt „vSphere 8 Hypervisor“ (bei Version 7 entsprechend).
+
+### VMware Standalone - SSH
+
+SYS-PROTECT legt Snapshots und wiederhergestellte VMs auf diesem Host über SSH an.
+
+- Starten Sie im ESXi Host Client unter **Verwalten > Dienste** den Dienst **TSM-SSH** und lassen Sie ihn mit dem Host
+  starten. Der Server muss den SSH-Port (22) des Hosts erreichen.
+- Ist der Host schon als „VMware ESXi (standalone)“ eingetragen, entfernen Sie diesen Eintrag zuerst. Eine Adresse kann
+  nur einmal eingetragen sein.
+- Inkrementelle Backups gibt es erst, nachdem eine VM einmal ausgeschaltet und ohne Snapshots gesichert wurde. Bis dahin
+  liest jedes Backup die ganzen Festplatten.
+- Eine Wiederherstellung legt immer eine neue VM an. Eine vorhandene VM zu ersetzen und Replikation auf diesen Host sind
+  nicht möglich.
 
 Zum Lesen der VMware-Festplatten ist LibreVDDK bereits enthalten. Sie müssen nichts von VMware herunterladen. Die Auswahl
 steht unter **Settings > VMware**.

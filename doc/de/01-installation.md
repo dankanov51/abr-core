@@ -56,6 +56,7 @@ einspielen. Tun Sie das am besten, bevor Sie Windows-Agents installieren.
 | SYS-PROTECT-Server | Hyper-V-Host (jeder Knoten) | 5986 | WinRM über HTTPS |
 | Hyper-V-Host (jeder Knoten) | NAS, oder Server bei lokalem Repository | 445 | Backups schreiben |
 | SYS-PROTECT-Server | vCenter, ESXi-Hosts | 443, 902 | VMware |
+| SYS-PROTECT-Server | ESXi-Host als „VMware Standalone - SSH“ | zusätzlich 22 | SSH |
 | SYS-PROTECT-Server | Proxmox-Knoten | 8006, 22 | API und SSH |
 | Proxmox-Knoten | NAS, oder Server bei lokalem Repository | 445 | Backups schreiben |
 | SYS-PROTECT-Server | NAS | 445 | Repository einbinden |

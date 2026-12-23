@@ -44,7 +44,7 @@ from .disk_transport import (
 )
 
 logger = logging.getLogger(__name__)
-from . import vcenter_inplace
+from . import esxi_ssh, vcenter_inplace
 from .vcenter_backup import (
     VCenterBackupError,
     _build_vddk_args,
@@ -1049,6 +1049,113 @@ def _restored_adapters(vm_config: dict[str, Any], parameters: dict[str, Any], *,
     return remapped_adapters
 
 
+def _restore_vm_over_ssh(
+    task: dict[str, Any],
+    ssh: esxi_ssh.EsxiSsh,
+    resource: dict[str, Any],
+    selected_point: dict[str, Any] | None,
+    repository: dict[str, Any],
+    encryption_key: str,
+    start_time: float,
+    progress_callback: ProgressCallback,
+) -> dict[str, Any]:
+    """A new VM on an ESXi host without a licence, whose API makes none."""
+    from . import esxi_restore
+
+    parameters = task.get("parameters") if isinstance(task.get("parameters"), dict) else {}
+    if (
+        str(resource.get("resource_type") or "") != "virtual_machine"
+        or str(parameters.get("restore_mode") or "new_vm").strip().lower() != "new_vm"
+        or parameters.get("instant_recovery")
+        or parameters.get("replica_marker")
+    ):
+        raise VCenterBackupError(
+            f"{ssh.host} is an ESXi host of the type {esxi_ssh.LABEL}: a restore there makes a new VM of a whole backup only"
+        )
+    if selected_point is None:
+        raise VCenterBackupError("Restore session is missing point_id for .abr restore")
+    manifest = _load_session_manifest(parameters, selected_point, repository, "VM restore")
+    vm_config = dict(manifest.get("vm_config") or {})
+    disk_entries = [disk for disk in manifest.get("disks") or [] if isinstance(disk, dict)]
+    if not disk_entries:
+        raise VCenterBackupError("Backup manifest does not contain any disks")
+    source_vm_name = str(manifest.get("vm_name") or resource.get("name") or "")
+    target_vm_name = str(parameters.get("target_vm_name") or f"{source_vm_name}-restored").strip()
+    target_host_name = str(parameters.get("target_host_name") or vm_config.get("source_host") or ssh.host).strip()
+    target_datastore_name = str(
+        parameters.get("target_datastore_name") or _derive_manifest_datastore_name(disk_entries)
+    ).strip()
+    if not target_vm_name or not target_datastore_name:
+        raise VCenterBackupError("VM restore requires target_vm_name and target_datastore_name")
+    disk_targets = {
+        int(entry["index"]): str(entry["target_datastore"])
+        for entry in parameters.get("disk_datastore_map") or []
+        if isinstance(entry, dict) and entry.get("index") and entry.get("target_datastore")
+    }
+    datastore_map = parameters.get("datastore_map") if isinstance(parameters.get("datastore_map"), dict) else {}
+    datastores = [
+        _disk_target_datastore_name(disk, datastore_map, target_datastore_name, disk_targets, index)
+        for index, disk in enumerate(disk_entries, start=1)
+    ]
+    adapters = _restored_adapters(vm_config, parameters, in_place=False)
+    if adapters is None:
+        adapters = [adapter for adapter in vm_config.get("network_adapters") or [] if isinstance(adapter, dict)]
+    _emit_progress(
+        progress_callback,
+        "prepare",
+        5,
+        f"Preparing VM restore for {target_vm_name} over SSH on {ssh.host}",
+        worker_mode=esxi_restore.WORKER_MODE,
+        source_vm_name=source_vm_name,
+        target_vm_name=target_vm_name,
+        target_host_name=target_host_name,
+        target_datastore_name=target_datastore_name,
+    )
+    result = esxi_restore.run_restore(
+        task,
+        ssh=ssh,
+        manifest=manifest,
+        point=selected_point,
+        repository=repository,
+        manifest_path=str(parameters.get("manifest_path") or ""),
+        encryption_key=encryption_key,
+        target_vm_name=target_vm_name,
+        target_host_name=target_host_name,
+        datastores=datastores,
+        home_datastore=target_datastore_name,
+        provisioning=[
+            _resolve_disk_provisioning(parameters=parameters, disk_entry=disk, disk_index=index)
+            for index, disk in enumerate(disk_entries, start=1)
+        ],
+        adapters=adapters,
+        progress_callback=progress_callback,
+    )
+    logger.info(
+        "VM restore over SSH completed for %s with %d disk(s) in %.2f seconds.",
+        target_vm_name,
+        len(result["disks"]),
+        time.time() - start_time,
+    )
+    return {
+        "operation": "restore",
+        "worker_mode": esxi_restore.WORKER_MODE,
+        "hypervisor_kind": "vcenter",
+        "restore_mode": "new-vm",
+        "identity_preserved": False,
+        "source_vm_name": source_vm_name,
+        "target_vm_name": target_vm_name,
+        "target_host_name": target_host_name,
+        "target_datastore_name": target_datastore_name,
+        "reason": parameters.get("reason"),
+        "vm_config": vm_config,
+        "disk_count": len(result["disks"]),
+        "network_adapters": adapters,
+        "service_type": "HostAgent",
+        "power_on": bool(parameters.get("power_on")),
+        **{key: result[key] for key in ("disks", "power_state", "processed_bytes", "transferred_bytes", "finished_at")},
+    }
+
+
 def run_vcenter_restore(
     task: dict[str, Any],
     progress_callback: ProgressCallback = None,
@@ -1107,6 +1214,11 @@ def run_vcenter_restore(
     password = str(credentials.get("password") or "")
     if not host or not username or not password:
         raise VCenterBackupError("Saved vCenter registration is missing host or credentials")
+    ssh = esxi_ssh.connection(metadata)
+    if ssh is not None:
+        return _restore_vm_over_ssh(
+            task, ssh, resource, selected_point, repository, encryption_key, start_time, progress_callback
+        )
 
     tool_path = Path(str(parameters.get("tool_path") or _default_tool_path())).expanduser()
     logger.debug(

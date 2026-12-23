@@ -136,7 +136,7 @@ class FakeSshNode(paramiko.ServerInterface):
             self._transports.append(transport)
             try:
                 transport.start_server(server=self)
-            except (paramiko.SSHException, EOFError):
+            except (paramiko.SSHException, OSError, EOFError):
                 continue
 
     # ---- authentication ---------------------------------------------------------------------------------------------

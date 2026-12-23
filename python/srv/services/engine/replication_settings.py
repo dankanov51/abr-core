@@ -359,11 +359,17 @@ def platform_unsupported(point: dict[str, Any], source: dict[str, Any]) -> str |
 
 
 def platform_mismatch(point: dict[str, Any], source: dict[str, Any], target_inventory: dict[str, Any]) -> str | None:
+    from python.srv.plugins.vcenter import esxi_ssh
     from python.srv.services.engine import vm_platforms
     from python.srv.services.inventory_management import inventory_type_from_record
 
     source_type = source_platform(point, source)
     target_type = inventory_type_from_record(target_inventory)
+    if esxi_ssh.uses_ssh(target_inventory):
+        return (
+            f"{target_inventory.get('name')} is an ESXi host of the type {esxi_ssh.LABEL}, whose API only reads: "
+            "replicas cannot be kept on it"
+        )
     if source_type and source_type == target_type:
         return None
     source_label = vm_platforms._PLATFORM_LABELS.get(source_type or "", source_type or "unknown")

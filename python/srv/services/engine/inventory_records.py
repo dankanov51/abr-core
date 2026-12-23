@@ -12,7 +12,7 @@ from python.srv.core.mongo_db_wrapper import (
 )
 from python.srv.core.storage_tool import mask_credential_fields
 from python.srv.core.utils import utc_now
-from python.srv.plugins.vcenter import disk_transport
+from python.srv.plugins.vcenter import disk_transport, esxi_ssh
 from python.srv.services.engine import common
 from python.srv.services.engine.common import MAX_LONG_TEXT_LENGTH, MAX_TEXT_LENGTH
 from python.srv.services.inventory_management import (
@@ -59,6 +59,10 @@ def normalize_inventory_record(record: dict[str, Any]) -> dict[str, Any]:
     }
     if item["type"] == "vsphere":
         item.update(disk_transport.inventory_view(item))
+        item["via_ssh"] = esxi_ssh.uses_ssh(item)
+        if item["via_ssh"]:
+            item["connection"]["ssh_port"] = metadata["ssh"].get("port")
+            item["connection"]["ssh_host_key"] = esxi_ssh.host_key_fingerprint(metadata["ssh"].get("host_key"))
     refs = inventory_references(str(item.get("id") or ""))
     referenced_jobs = refs["jobs"] if isinstance(refs.get("jobs"), list) else []
     active_sessions = refs["tasks"] if isinstance(refs.get("tasks"), list) else []

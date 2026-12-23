@@ -67,6 +67,11 @@ srv.plugins.pve.pve_restore -> srv.services.session_manifests
 srv.plugins.pve.pve_restore -> srv.services.synthetic_full
 srv.plugins.pve.ssh -> srv.plugins.pve.node_helper
 srv.plugins.vcenter.disk_transport -> srv.core.mongo_db_wrapper
+srv.plugins.vcenter.esxi_restore -> srv.core.task_executor
+srv.plugins.vcenter.esxi_restore -> srv.plugins.vcenter.vcenter
+srv.plugins.vcenter.esxi_restore -> srv.plugins.vcenter.vcenter_backup
+srv.plugins.vcenter.esxi_restore -> srv.services.flr_worker
+srv.plugins.vcenter.esxi_restore -> srv.services.restore_chains
 srv.plugins.vcenter.vcenter -> srv.plugins.vcenter.vcenter_backup
 srv.plugins.vcenter.vcenter -> srv.plugins.vcenter.vcenter_restore
 srv.plugins.vcenter.vcenter_backup -> srv.core.mongo_db_wrapper
@@ -87,6 +92,7 @@ srv.plugins.vcenter.vcenter_replica -> srv.plugins.vcenter.vcenter_restore
 srv.plugins.vcenter.vcenter_restore -> srv.core.mongo_db_wrapper
 srv.plugins.vcenter.vcenter_restore -> srv.core.task_executor
 srv.plugins.vcenter.vcenter_restore -> srv.plugins.vcenter.disk_transport
+srv.plugins.vcenter.vcenter_restore -> srv.plugins.vcenter.esxi_restore
 srv.plugins.vcenter.vcenter_restore -> srv.plugins.vcenter.vcenter
 srv.plugins.vcenter.vcenter_restore -> srv.plugins.vcenter.vcenter_backup
 srv.plugins.vcenter.vcenter_restore -> srv.plugins.vcenter.vcenter_inplace
@@ -372,6 +378,7 @@ srv.services.engine.repository_records -> srv.services.engine.point_records
 srv.services.engine.repository_records -> srv.services.repository_shares
 srv.services.engine.repository_records -> srv.services.session_lock
 srv.services.engine.repository_records -> srv.services.share_mount
+srv.services.engine.restore_listing -> srv.core.mongo_db_wrapper
 srv.services.engine.restore_listing -> srv.services.engine.backup_tree
 srv.services.engine.restore_listing -> srv.services.engine.common
 srv.services.engine.restore_listing -> srv.services.engine.inventory_records
@@ -421,6 +428,7 @@ srv.services.file_backup.job -> srv.services.engine.job_records
 srv.services.file_backup.job -> srv.services.engine.repository_records
 srv.services.file_backup.job -> srv.services.engine.session_records
 srv.services.file_backup.job -> srv.services.share_mount
+srv.services.flr_worker -> srv.services.restore_chains
 srv.services.inventory_backup.job -> srv.core.mongo_db_wrapper
 srv.services.inventory_backup.job -> srv.services.auth_service
 srv.services.inventory_backup.job -> srv.services.engine.inventory_records

@@ -14,6 +14,12 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Inventory type `esxi-ssh` ("VMware Standalone - SSH"): an ESXi host without vCenter and without a licence, whose API
+  refuses snapshots and new VMs with `RestrictedVersion`. Backups read the disks over the VDDK transport as before and
+  make and remove their snapshots over SSH with `vim-cmd`; a restore makes a new VM over SSH from the `.vmx` file the
+  backup keeps (`esxi_vm_files` in the manifest) and writes its disks over SFTP. `POST /api/v1/inventories` and
+  `abr inventory add` take the type with `ssh_port`; the inventory is a `vsphere` one with `via_ssh`, and the host's SSH
+  key is pinned. In-place restores and replicas to such a host are refused. The type `vsphere` is unchanged.
 - A guide for administrators in German, from the installation to troubleshooting: [doc/de](doc/de/README.md).
 - SMB repositories take SMB 3.0 and 3.0.2 beside 3.1.1, always encrypted as before, and SMB 2 for file servers too old
   for that: `smb_version` 2 (`POST`/`PATCH /api/v1/repositories`, `/test-smb`, `abr repo add` and `edit --smb-version 2`)

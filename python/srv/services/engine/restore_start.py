@@ -24,7 +24,7 @@ from python.srv.plugins.pve.pve import (
     storage_room,
     vm_name_problem,
 )
-from python.srv.plugins.vcenter import disk_transport
+from python.srv.plugins.vcenter import disk_transport, esxi_ssh
 from python.srv.services import deleted_backups
 from python.srv.services.api_errors import ApiError, api_error
 from python.srv.services.backup_mode import (
@@ -319,6 +319,29 @@ def ensure_restore_point_available(point: dict[str, Any]) -> None:
     )
 
 
+def _ensure_restorable_over_ssh(target_inventory: dict[str, Any], manifest: Any, restore_mode: str) -> None:
+    """An ESXi host without a licence takes a new VM only, made from the configuration file its backup kept."""
+    if not esxi_ssh.uses_ssh(target_inventory):
+        return
+    name = target_inventory.get("name")
+    common._ensure(
+        restore_mode != "in_place",
+        422,
+        "restore_mode_unsupported",
+        f"{name} is an ESXi host of the type {esxi_ssh.LABEL}, where a VM cannot be restored in place: restore it as a new VM",
+        inventory_id=target_inventory.get("id"),
+    )
+    common._ensure(
+        isinstance(manifest, dict) and bool((manifest.get("esxi_vm_files") or {}).get("vmx")),
+        422,
+        "restore_option_unsupported",
+        f"This restore point holds no ESXi configuration file of the VM, which a restore to {name} "
+        f"({esxi_ssh.LABEL}) makes the VM from: only backups of such an inventory hold one. Restore it to a vCenter or "
+        "an ESXi host with a licence",
+        inventory_id=target_inventory.get("id"),
+    )
+
+
 def plan_restore_session(payload: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], str]:
     point = point_records._resolve_restore_source_point(payload)
     point_id = str(point.get("id") or "")
@@ -411,6 +434,7 @@ def plan_restore_session(payload: dict[str, Any]) -> tuple[dict[str, Any], dict[
         f"inventory; '{target_inventory.get('name')}' is {vm_platforms._inventory_platform_label(target_inventory)}",
         inventory_id=target_inventory.get("id"),
     )
+    _ensure_restorable_over_ssh(target_inventory, manifest, restore_mode)
     if str(target_inventory.get("status") or "unknown").strip().lower() == "unavailable":
         raise _target_inventory_unavailable(target_inventory)
     common._ensure(
