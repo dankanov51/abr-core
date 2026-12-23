@@ -6,6 +6,7 @@ from __future__ import annotations
 from fastapi import Body, Query, Request
 
 from python.srv.services import (
+    agent_trust,
     clock_guard,
     deleted_backups,
     history_retention,
@@ -133,9 +134,10 @@ def get_tls_certificate() -> TlsCertificateDTO:
     (renewed automatically) or "administrator" for one installed with PUT or
     placed over the certificate files by hand (never renewed or replaced by the
     appliance). `warnings` lists what a browser would object to, such as an
-    approaching expiry or none of the appliance's names being in the certificate.
+    approaching expiry or none of the appliance's names being in the certificate, and the Windows agents that
+    would lose the server when the certificate changes.
     """
-    return tls_certificate_service.get_certificate()
+    return agent_trust.with_agent_warning(tls_certificate_service.get_certificate())
 
 
 def install_tls_certificate(
@@ -152,11 +154,13 @@ def install_tls_certificate(
     read it and is not stored.
     """
     body = unset_excluded(payload)
-    return tls_certificate_service.install_certificate(
-        body.get("certificate"),
-        body.get("private_key"),
-        body.get("passphrase"),
-        installed_by=getattr(request.state, "user_name", None),
+    return agent_trust.with_agent_warning(
+        tls_certificate_service.install_certificate(
+            body.get("certificate"),
+            body.get("private_key"),
+            body.get("passphrase"),
+            installed_by=getattr(request.state, "user_name", None),
+        )
     )
 
 
@@ -167,8 +171,10 @@ def revert_tls_certificate(request: Request) -> TlsCertificateChangeDTO:
     running server. Answers with the current certificate unchanged when it is
     already the appliance's own.
     """
-    return tls_certificate_service.revert_to_generated_certificate(
-        requested_by=getattr(request.state, "user_name", None),
+    return agent_trust.with_agent_warning(
+        tls_certificate_service.revert_to_generated_certificate(
+            requested_by=getattr(request.state, "user_name", None),
+        )
     )
 
 

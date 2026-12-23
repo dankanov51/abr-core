@@ -38,6 +38,7 @@ from python.srv.core.mongo_db_wrapper import (
     persist_agent_token,
 )
 from python.srv.core.storage_tool import APP_ROOT, REPO_ROOT
+from python.srv.services import agent_trust
 from python.srv.services.api_errors import api_error
 
 INVENTORY_TYPE = "windows-agent"
@@ -287,6 +288,12 @@ def _os_kind(value: Any) -> str:
     return kind
 
 
+def _server_key(value: Any) -> str:
+    """The identity key the agent holds of this server, as agents from 1.4.0 report it; empty for any other."""
+    text = str(value or "").strip().upper()
+    return text if re.fullmatch(r"[0-9A-F]{128}", text) else ""
+
+
 def agent_view(record: dict[str, Any], *, now: datetime | None = None) -> dict[str, Any]:
     last_seen = _parse(record.get("last_seen_at"))
     online = last_seen is not None and ((now or _now()) - last_seen).total_seconds() <= OFFLINE_AFTER_SECONDS
@@ -304,6 +311,7 @@ def agent_view(record: dict[str, Any], *, now: datetime | None = None) -> dict[s
         "registered_at": record.get("registered_at"),
         "last_seen_at": record.get("last_seen_at"),
         "status": "online" if online else "offline",
+        "follows_certificate": agent_trust.follows(record),
     }
 
 
@@ -328,6 +336,7 @@ def remove_agent(agent_id: str) -> dict[str, Any]:
         if agent_id not in AGENTS:
             raise api_error(404, "agent_not_found", f"Agent {agent_id} not found.", id=agent_id)
         delete_agent(agent_id)
+    agent_trust.sync_renewal_hold()
     return {"id": agent_id, "removed": True}
 
 
@@ -340,7 +349,9 @@ def _registration_refused() -> Exception:
     )
 
 
-def register(payload: dict[str, Any], *, address: str | None = None) -> dict[str, Any]:
+def register(
+    payload: dict[str, Any], *, address: str | None = None, secure: bool = False, port: int | None = None
+) -> dict[str, Any]:
     """Signs a machine up with a registration token and answers its agent ID and key, which it uses from then on."""
     token = str(payload.get("token") or "").strip()
     machine_id = str(payload.get("machine_id") or "").strip()
@@ -366,6 +377,7 @@ def register(payload: dict[str, Any], *, address: str | None = None) -> dict[str
             "id": (existing or {}).get("id") or str(uuid.uuid4()),
             "machine_id": machine_id,
             "key_digest": token_digest(key),
+            "server_key": _server_key(payload.get("server_key")),
             "registered_at": _iso(now),
             "registered_with": token_record["id"],
             "last_seen_at": _iso(now),
@@ -373,7 +385,13 @@ def register(payload: dict[str, Any], *, address: str | None = None) -> dict[str
         }
         persist_agent(record)
         persist_agent_token({**token_record, "registrations": int(token_record.get("registrations") or 0) + 1})
-    return {"agent_id": record["id"], "agent_key": key, "poll_seconds": POLL_SECONDS}
+    agent_trust.sync_renewal_hold()
+    return {
+        "agent_id": record["id"],
+        "agent_key": key,
+        "poll_seconds": POLL_SECONDS,
+        **agent_trust.introduction(secure=secure, port=port),
+    }
 
 
 def authenticate(agent_id: str | None, key: str | None) -> dict[str, Any]:
@@ -388,21 +406,30 @@ def authenticate(agent_id: str | None, key: str | None) -> dict[str, Any]:
     return record
 
 
-def heartbeat(record: dict[str, Any], payload: dict[str, Any], *, address: str | None = None) -> dict[str, Any]:
+def heartbeat(
+    record: dict[str, Any],
+    payload: dict[str, Any],
+    *,
+    address: str | None = None,
+    secure: bool = False,
+    port: int | None = None,
+) -> dict[str, Any]:
     """Stores what the agent reports about its machine and answers when to report again and the work it has: the
     orders of the file-backup sessions waiting for it."""
     from python.srv.services.file_backup import orders as file_backup_orders
 
-    report = _machine_report(payload)
+    report = {**_machine_report(payload), "server_key": _server_key(payload.get("server_key"))}
     with CATALOG_LOCK:
         current = AGENTS.get(record["id"])
         if current is None:
             authenticate(None, None)  # removed since the request was authenticated: refused the same way
         persist_agent({**current, **report, "last_seen_at": _iso(_now()), "address": address or current.get("address") or ""})
+    if report["server_key"] != (current.get("server_key") or ""):
+        agent_trust.sync_renewal_hold()
     from python.srv.services.file_backup import restores as file_restores
 
     orders = [*file_backup_orders.orders_for(record["id"]), *file_restores.orders_for(record["id"])]
-    return {"poll_seconds": POLL_SECONDS, "orders": orders}
+    return {"poll_seconds": POLL_SECONDS, "orders": orders, **agent_trust.introduction(secure=secure, port=port)}
 
 
 def touch(record: dict[str, Any]) -> None:

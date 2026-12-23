@@ -29,6 +29,7 @@ bleiben erhalten. Ein Update des Servers aktualisiert die Agents nicht.
 | --- | --- |
 | Dateien auf den Rechner zurückschreiben | 1.2.0 |
 | Incremental und Differential | 1.3.0 |
+| Neues Zertifikat und neue Adresse des Servers | 1.4.0 |
 
 ## Dateien sichern
 
@@ -54,15 +55,43 @@ Der Rechner muss zur geplanten Zeit eingeschaltet sein. Meldet er sich 15 Minute
 
 ## Wenn sich das Zertifikat des Servers ändert
 
-Der Agent akzeptiert genau das Zertifikat, das der Server bei der Installation des Agents hatte. Ändert es sich, erreicht
-der Agent den Server nicht mehr und erscheint als offline. Das passiert,
+**Agents ab Version 1.4.0** arbeiten weiter, ohne dass Sie etwas tun müssen: wenn der Server sein Zertifikat erneuert, wenn
+Sie unter **Settings > Security** ein anderes einspielen und auch, wenn ein Rechner dabei ausgeschaltet war. Der Agent
+übernimmt ein neues Zertifikat nur, wenn der Server mit seinem eigenen Schlüssel beweist, dass es zu ihm gehört.
 
-- wenn Sie unter **Settings > Security** ein anderes Zertifikat einspielen,
-- wenn sich die IP-Adresse des Servers ändert und er sein selbst erstelltes Zertifikat verwendet,
-- wenn der Server sein selbst erstelltes Zertifikat automatisch erneuert, etwa ein Jahr nach der Installation.
+**Ältere Agents** akzeptieren nur das Zertifikat, das der Server bei ihrer Installation hatte. Im Inventory steht bei ihnen
+**Agent update needed**. So stellen Sie sie um:
 
-Abhilfe: Deinstallieren Sie den Agent auf dem Rechner, laden Sie unter **Download agent** eine neue Datei und installieren
-Sie diese. Der Rechner behält seinen Platz im Inventory.
+1. Aktualisieren Sie zuerst den [Server](07-betrieb.md#updates).
+2. Laden Sie unter **Inventory > Windows Client / Server > Download agent** die neue Datei herunter.
+3. Installieren Sie sie auf jedem dieser Rechner über die alte Version. Deinstallieren ist nicht nötig. Rechner, Jobs und
+   Backups bleiben erhalten.
+
+Das funktioniert auch bei Rechnern, die wegen eines neuen Zertifikats schon offline sind. Bei einer Softwareverteilung
+verwenden Sie den Befehl aus demselben Fenster.
+
+Solange im Inventory ältere Agents stehen, schiebt der Server die Erneuerung seines selbst erstellten Zertifikats auf,
+höchstens bis sieben Tage vor dem Ablauf. Ein Zertifikat, das Sie selbst einspielen, gilt dagegen sofort. Aktualisieren Sie
+vorher alle Agents.
+
+## Wenn sich die Adresse des Servers ändert
+
+Der Agent verwendet die Adresse, unter der die Web-Konsole beim Herunterladen geöffnet war. Am besten ist ein DNS-Name wie
+`https://backup.firma.local`: Bei einem Umzug ändern Sie nur den DNS-Eintrag.
+
+Erreicht ein Agent ab 1.4.0 den Server dort nicht mehr, versucht er die Namen und IP-Adressen, die der Server ihm zuletzt
+genannt hat. Eine ganz neue IP-Adresse kann er nur kennen, wenn der Name des Servers im DNS steht oder der Server eine
+Zeit lang beide Adressen hatte. Lassen Sie bei einem Wechsel deshalb die alte Adresse einen Tag lang zusätzlich
+eingerichtet.
+
+Findet ein Agent den Server nicht, tragen Sie die neue Adresse auf dem Rechner als Administrator ein, einzeln oder per
+Gruppenrichtlinie. Nach spätestens etwa zehn Minuten meldet er sich wieder:
+
+```
+reg add HKLM\SOFTWARE\AltaStor\Agent /v Server /d https://NEUE-ADRESSE /f
+```
+
+Bei einem älteren Agent installieren Sie die neue Datei darüber.
 
 ## Agent entfernen
 

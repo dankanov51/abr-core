@@ -86,7 +86,8 @@ class AgentApiTests(RbacApiCase):
         agent = self.sign_up(self.new_token()["token"])
         response = self.report(agent, hostname="FS01-NEW", volumes=[])
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json(), {"poll_seconds": agent_service.POLL_SECONDS, "orders": []})
+        answer = response.json()
+        self.assertEqual((answer["poll_seconds"], answer["orders"]), (agent_service.POLL_SECONDS, []))
         record = self.client.get(f"/api/v1/agents/{agent['agent_id']}", headers=self.headers(rbac.AUDITOR)).json()
         self.assertEqual((record["hostname"], record["volumes"]), ("FS01-NEW", []))
 

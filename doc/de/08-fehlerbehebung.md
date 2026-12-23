@@ -54,7 +54,9 @@ Mehr Meldungen stehen in [HyperVBackup.md](../HyperVBackup.md#troubleshooting) (
 | Problem | Lösung |
 | --- | --- |
 | Rechner erscheint nicht im Inventory | Ist die MSI-Datei abgelaufen (sieben Tage)? Erreicht der Rechner den Server auf Port 443? Meldungen stehen in `C:\ProgramData\AltaStor\Agent\agent.log` |
-| `the server's certificate is not the one the agent was installed for` | [Zertifikat des Servers hat sich geändert](04-windows-agent.md#wenn-sich-das-zertifikat-des-servers-ändert) |
+| `the server's certificate is not the one the agent was installed for` | [Zertifikat des Servers hat sich geändert](04-windows-agent.md#wenn-sich-das-zertifikat-des-servers-ändert): den aktuellen Agent über den alten installieren |
+| **Agent update needed** im Inventory | Der Agent ist älter als 1.4.0 und verliert beim nächsten neuen Zertifikat die Verbindung. [Aktualisieren](04-windows-agent.md#wenn-sich-das-zertifikat-des-servers-ändert) |
+| Agents offline, seit der Server eine neue IP-Adresse hat | [Adresse des Servers hat sich geändert](04-windows-agent.md#wenn-sich-die-adresse-des-servers-ändert) |
 | Jeder Lauf ist ein Full, obwohl Incremental gewählt ist | Der Agent ist älter als 1.3.0. [Aktualisieren](04-windows-agent.md#agent-installieren) |
 | Lauf endet mit Warnungen | Geöffnete Dateien wurden übersprungen, siehe [Grenzen](04-windows-agent.md#grenzen) |
 

@@ -151,6 +151,38 @@ def _dns_name_matches(pattern: str, host: str) -> bool:
     return pattern == host
 
 
+def live_certificate_path() -> Path | None:
+    """The certificate file of the running HTTPS server, None when there is no such server."""
+    return _LIVE_TLS.cert_path if _LIVE_TLS is not None else None
+
+
+def _served_leaf() -> x509.Certificate:
+    tls = _active_tls()
+    with tls_bootstrap.TLS_FILES_LOCK:
+        try:
+            return x509.load_pem_x509_certificate(tls.cert_path.read_bytes())
+        except (OSError, ValueError) as exc:
+            raise api_error(
+                503, "tls_certificate_unreadable", f"The TLS certificate could not be read: {exc}"
+            ) from exc
+
+
+def served_fingerprint() -> str:
+    return _fingerprint(_served_leaf())
+
+
+def served_dns_names() -> list[str]:
+    """The host names in the certificate, without wildcards; none when it cannot be read."""
+    try:
+        return [name for name in _subject_alt_names(_served_leaf())[0] if "*" not in name]
+    except ApiError:
+        return []
+
+
+def appliance_names() -> list[str]:
+    return _appliance_names()
+
+
 def _appliance_names() -> list[str]:
     names: set[str] = set()
     try:

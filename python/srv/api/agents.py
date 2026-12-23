@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
 from pydantic import Field
 
+from python.srv.services import agent_trust
 from python.srv.services import agents as agent_service
 from python.srv.services import tls_certificate_service
 from python.srv.services.api_errors import api_error
@@ -63,6 +64,11 @@ class AgentDTO(_LenientModel):
     registered_at: DocStr = None
     last_seen_at: DocStrOrNull = None
     status: DocStr = Field(default=None, description="online, or offline after three missed reports")
+    follows_certificate: bool | None = Field(
+        default=None,
+        description="Whether the agent goes on when this server's certificate changes. False for an agent before 1.4.0, "
+        "which then has to be installed again",
+    )
 
 
 class AgentList(_LenientModel):
@@ -113,12 +119,23 @@ class AgentRegisterRequest(_LenientModel):
     os_kind: DocStr = None
     agent_version: DocStr = None
     volumes: DocObjectArray = None
+    server_key: DocStr = Field(
+        default=None, description="The key of this server's agent identity that the agent holds, from agent 1.4.0"
+    )
 
 
 class AgentRegisterResult(_LenientModel):
     agent_id: DocStr = None
     agent_key: DocStr = Field(default=None, description="The agent's key, returned only once")
     poll_seconds: DocInt = None
+    server_key: DocStr = Field(
+        default=None,
+        description="The public key (ECDSA P-256, X and Y in hex) this server proves itself with when its certificate "
+        "changes, see /agent/v1/server-proof",
+    )
+    server_urls: DocArray = Field(
+        default=None, description="Other addresses of this server, to try when it is not reached at the one in use"
+    )
 
 
 class AgentHeartbeatRequest(_LenientModel):
@@ -131,6 +148,9 @@ class AgentHeartbeatRequest(_LenientModel):
     os_kind: DocStr = None
     agent_version: DocStr = None
     volumes: DocObjectArray = None
+    server_key: DocStr = Field(
+        default=None, description="The key of this server's agent identity that the agent holds, from agent 1.4.0"
+    )
 
 
 class AgentHeartbeatResult(_LenientModel):
@@ -140,6 +160,25 @@ class AgentHeartbeatResult(_LenientModel):
         description="Orders for the agent: each a file-backup with its id, the paths and excludes, and part_bytes, the "
         "size of the parts to send its archive in; of an incremental or differential job also mode, and base, the size and "
         "SHA-256 of the index of the backup it builds on",
+    )
+    server_key: DocStr = Field(
+        default=None,
+        description="The public key (ECDSA P-256, X and Y in hex) this server proves itself with when its certificate "
+        "changes, see /agent/v1/server-proof",
+    )
+    server_urls: DocArray = Field(
+        default=None, description="Other addresses of this server, to try when it is not reached at the one in use"
+    )
+
+
+class ServerProofRequest(_LenientModel):
+    nonce: DocStr = Field(default=None, description="32 random bytes in hex")
+
+
+class ServerProof(_LenientModel):
+    certificate_sha256: DocStr = Field(default=None, description="The SHA-256 of the certificate this server serves, in hex")
+    signature: DocStr = Field(
+        default=None, description="ECDSA P-256 over SHA-256, r and s in hex, of the nonce and that certificate's SHA-256"
     )
 
 
@@ -176,6 +215,14 @@ def _client_address(request: Request) -> str:
 
 def _server_url(request: Request) -> str:
     return str(request.base_url).rstrip("/")
+
+
+def _reached_at(request: Request) -> dict[str, Any]:
+    """How the agent reached this server: whether over HTTPS, and at which port."""
+    try:
+        return {"secure": request.url.scheme == "https", "port": request.url.port}
+    except ValueError:
+        return {"secure": False, "port": None}
 
 
 def _thumbprint() -> str | None:
@@ -306,7 +353,7 @@ register(router, [
 @agent_router.post("/register", response_model=AgentRegisterResult, response_model_exclude_unset=True)
 def agent_register(request: Request, payload: AgentRegisterRequest = Body(...)) -> dict[str, Any]:
     """Signs a machine up with a registration token. Needs no session."""
-    result = agent_service.register(payload.model_dump(), address=_client_address(request))
+    result = agent_service.register(payload.model_dump(), address=_client_address(request), **_reached_at(request))
     logger.info("Agent %s signed up from %s.", result["agent_id"], _client_address(request))
     return result
 
@@ -323,7 +370,17 @@ def agent_heartbeat(
     with the agent key."""
     key = authorization[7:].strip() if authorization and authorization[:7].lower() == "bearer " else None
     record = agent_service.authenticate(x_abr_agent_id or payload.agent_id, key or payload.agent_key)
-    return agent_service.heartbeat(record, payload.model_dump(), address=_client_address(request))
+    return agent_service.heartbeat(
+        record, payload.model_dump(), address=_client_address(request), **_reached_at(request)
+    )
+
+
+@agent_router.post("/server-proof", response_model=ServerProof, response_model_exclude_unset=True)
+def agent_server_proof(payload: ServerProofRequest = Body(...)) -> dict[str, Any]:
+    """This server proves that the certificate it serves is its own, to an agent that knows another one: it signs the
+    agent's nonce and the certificate's SHA-256 with the key of its agent identity. Needs no session, and the agent
+    sends no secret to get it."""
+    return agent_trust.prove(payload.nonce)
 
 
 # A part's body: one line of JSON with agent_id, agent_key and index, then the part's bytes. The key travels in the

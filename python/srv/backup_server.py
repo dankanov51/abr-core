@@ -64,7 +64,7 @@ from .api import system as system_api
 from .api import users as users_api
 from .api.dashboard import router as dashboard_router
 from .api.schemas import HealthDTO
-from .core import tls_renewal
+from .core import tls_bootstrap, tls_renewal
 from .core.job_scheduler import JobScheduler
 from .core.mongo_db_wrapper import (
     AGENT_TOKENS,
@@ -96,6 +96,7 @@ from .core.mongo_db_wrapper import (
 from .core.server_defaults import env_int
 from .core.task_pool import TaskProcessPool
 from .services import (
+    agent_trust,
     auth_service,
     backup_catalog,
     clock_guard,
@@ -432,9 +433,17 @@ async def lifespan(_: FastAPI):
             tls_certificate_service.register_live_tls(
                 TLS_RUNTIME.cert_path, TLS_RUNTIME.key_path, TLS_RUNTIME.ssl_context
             )
+            # The first start with a catalog of agents: a renewal that waited for it is made up for now.
+            renewal_waited = tls_bootstrap.read_agent_hold(TLS_RUNTIME.cert_path) is None
+            agent_trust.sync_renewal_hold()
+            if renewal_waited:
+                tls_renewal.check_and_renew(TLS_RUNTIME.cert_path, TLS_RUNTIME.key_path, TLS_RUNTIME.ssl_context)
             CERT_RENEWAL_TASK = asyncio.create_task(
                 tls_renewal.periodic_renewal_loop(
-                    TLS_RUNTIME.cert_path, TLS_RUNTIME.key_path, TLS_RUNTIME.ssl_context
+                    TLS_RUNTIME.cert_path,
+                    TLS_RUNTIME.key_path,
+                    TLS_RUNTIME.ssl_context,
+                    before_check=agent_trust.sync_renewal_hold,
                 )
             )
             logger.info("Background TLS certificate renewal check started.")
@@ -698,7 +707,7 @@ if __name__ == "__main__":
     )
 
     cert_path, key_path = default_cert_paths()
-    ensure_self_signed_cert(cert_path, key_path)
+    ensure_self_signed_cert(cert_path, key_path, agents_unknown=True)
 
     config = uvicorn.Config(
         app,
