@@ -14,6 +14,7 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- A guide for administrators in German, from the installation to troubleshooting: [doc/de](doc/de/README.md).
 - SMB repositories take SMB 3.0 and 3.0.2 beside 3.1.1, always encrypted as before, and SMB 2 for file servers too old
   for that: `smb_version` 2 (`POST`/`PATCH /api/v1/repositories`, `/test-smb`, `abr repo add` and `edit --smb-version 2`)
   opens the share with SMB 2.1 or 2.0, signed but not encrypted. It is only used where the repository says so; a server
