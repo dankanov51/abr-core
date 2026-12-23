@@ -28,6 +28,9 @@ NOT_RETRIED_FAILURES = frozenset({"validation", REFUSED})
 # A sign-in the hypervisor refused, or a password the server can no longer read, fails every attempt the same way until
 # someone changes it, and retrying a wrong password can lock the account (ABR-705).
 _REFUSED_SIGN_IN = frozenset({"InvalidLogin", "HyperVAuthError", "PveAuthError", "StoredCredentialUnreadable"})
+# VMware's answer when the license does not cover the operation, as the free ESXi license does not cover backups.
+_REFUSED_BY_LICENSE = frozenset({"RestrictedVersion"})
+_REFUSED_FAILURES = _REFUSED_SIGN_IN | _REFUSED_BY_LICENSE
 _LOCK = threading.Lock()
 
 
@@ -59,12 +62,13 @@ def retry_view(job: dict[str, Any]) -> dict[str, int]:
 
 
 def refused_failure(exc: BaseException) -> bool:
-    """Whether a backup failed on something a retry cannot fix: the hypervisor refused the sign-in (ABR-705)."""
+    """Whether a backup failed on something a retry cannot fix: the hypervisor refused the sign-in (ABR-705),
+    or its license does not allow backups."""
     seen: set[int] = set()
     item: BaseException | None = exc
     while item is not None and id(item) not in seen:
         seen.add(id(item))
-        if {cls.__name__.rsplit(".", 1)[-1] for cls in type(item).__mro__} & _REFUSED_SIGN_IN:
+        if {cls.__name__.rsplit(".", 1)[-1] for cls in type(item).__mro__} & _REFUSED_FAILURES:
             return True
         item = item.__cause__ or item.__context__
     return False
