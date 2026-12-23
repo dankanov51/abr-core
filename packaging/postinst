@@ -45,6 +45,8 @@ fi
 "$APP/.venv/bin/python" -m compileall -q "$APP/python" "$APP/.venv/lib" >/dev/null 2>&1 || true
 
 if [ -d /run/systemd/system ]; then
+    # Now, and not only with the next boot
+    systemd-tmpfiles --create altastor-backup-server.conf
     systemctl daemon-reload
     systemctl enable --quiet altastor-backup-shares.socket altastor-backup-mounts.socket altastor-backup-server.service
     systemctl restart altastor-backup-shares.socket altastor-backup-mounts.socket

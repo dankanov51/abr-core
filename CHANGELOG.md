@@ -23,6 +23,10 @@ All notable changes to this project are documented in this file.
   Windows agent, MongoDB from its own repository, and systemd units, and gives every installation a password of its own.
   `packaging/build-package.sh` builds the package and `.github/workflows/release.yml` publishes it for a tag.
   [doc/Installation.md](doc/Installation.md) describes it.
+- The installer copes with a Debian that was installed from a DVD: it switches the disc off in apt's sources, where
+  `apt-get update` failed for it, and adds Debian's own servers when no network mirror is set up.
+- The package makes `/run/altastor-backup-mounts` when it is installed or updated, and at each boot. Without the folder,
+  an SMB repository could not be added on a server installed from the package.
 - `scripts/install_librevddk.sh` builds LibreVDDK, the free replacement for the VMware VDDK, for a server that runs from
   its source tree, puts it where the server looks for it and builds `abr-vmdk-tool` again with the VDDK transport. The server
   uses it at once while no other library is chosen. A backup of a VM on an ESXi host without vCenter needs the VDDK

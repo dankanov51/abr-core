@@ -21,6 +21,10 @@ stay. An update stops the server, and with it the backups that run, so start it 
 - Ports 443 and 80 free. The installation reaches `github.com`, `deb.debian.org`, `repo.mongodb.org` and
   `pgp.mongodb.com` over HTTPS.
 
+A Debian installed from a DVD works too. The installer switches the disc off in apt's sources, which otherwise ask for
+it, and when no network mirror was chosen it adds Debian's own servers in
+`/etc/apt/sources.list.d/sys-protect-debian.sources`.
+
 Keep the backups off the machines they protect. When the server is a VM on the Hyper-V host it backs up, its
 repository belongs on other hardware, such as a NAS; otherwise a broken host takes the backups with it.
 

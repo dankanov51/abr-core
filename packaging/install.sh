@@ -23,6 +23,7 @@ MONGODB_KEY_FINGERPRINT=4B0752C1BCA238C0B4EE14DC41DE058A4E7DCA05
 MONGODB_KEYRING=/usr/share/keyrings/mongodb-server-8.0.gpg
 MONGODB_LIST=/etc/apt/sources.list.d/mongodb-org-8.0.list
 START_SECONDS=180
+DEBIAN_SOURCES=/etc/apt/sources.list.d/sys-protect-debian.sources
 
 WORK=""
 
@@ -31,7 +32,7 @@ warn() { printf 'Warning: %s\n' "$*" >&2; }
 die() { printf '\nError: %s\n' "$*" >&2; exit 1; }
 
 remove_downloads() {
-  rm -f -- "${WORK}/mongodb.asc" "${WORK}/mongodb.gpg" "${WORK}/SHA256SUMS" "${WORK}/${PACKAGE_FILE}"
+  rm -f -- "${WORK}/debian.sources" "${WORK}/mongodb.asc" "${WORK}/mongodb.gpg" "${WORK}/SHA256SUMS" "${WORK}/${PACKAGE_FILE}"
   rmdir -- "${WORK}"
 }
 
@@ -75,6 +76,58 @@ check_ports() {
 
 apt_get() {
   DEBIAN_FRONTEND=noninteractive apt-get -q -o DPkg::Lock::Timeout=300 "$@"
+}
+
+# A Debian installed from a DVD goes on asking for the disc, and "apt-get update" fails without it.
+disable_disc_sources() {
+  local file changed
+  for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
+    if [[ -f "${file}" ]] && grep -Eq '^[[:space:]]*deb(-src)?[[:space:]]+(\[[^]]*\][[:space:]]+)?cdrom:' "${file}"; then
+      sed -Ei 's/^[[:space:]]*deb(-src)?[[:space:]]+(\[[^]]*\][[:space:]]+)?cdrom:/# Switched off by the SYS-PROTECT installer: &/' "${file}"
+      echo "Switched off the installation disc in ${file}."
+    fi
+  done
+  for file in /etc/apt/sources.list.d/*.sources; do
+    [[ -f "${file}" ]] || continue
+    # Paragraph by paragraph: only the ones that name a disc
+    changed="$(awk 'BEGIN {RS = ""; ORS = "\n\n"}
+      /(^|\n)URIs:[ \t]*cdrom:/ && !/(^|\n)Enabled:[ \t]*no/ {gsub(/(^|\n)Enabled:[^\n]*/, ""); sub(/^\n/, ""); $0 = "Enabled: no\n" $0}
+      {print}' "${file}")"
+    if grep -q '^URIs:[[:space:]]*cdrom:' "${file}" && [[ "${changed}" != "$(cat "${file}")" ]]; then
+      printf '%s\n' "${changed}" > "${file}"
+      echo "Switched off the installation disc in ${file}."
+    fi
+  done
+}
+
+# Whether apt has read the packages of a Debian suite, from whatever mirror
+has_debian_suite() {
+  apt-cache policy | grep "o=Debian,.*n=$1,.*c=main" > /dev/null
+}
+
+# Whether a Debian mirror is set up for a suite
+names_debian_suite() {
+  apt-get indextargets --format '$(REPO_URI) $(RELEASE) $(COMPONENT)' 'Created-By: Packages' \
+    | grep -E "/debian(-security)?/? $1 main\$" > /dev/null
+}
+
+debian_source() {
+  printf 'Types: deb\nURIs: %s\nSuites: %s\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\n' "$1" "$2"
+}
+
+# Debian's own servers, for a machine installed from a DVD without a network mirror
+add_missing_debian_sources() {
+  ! has_debian_suite trixie || return 0
+  {
+    echo "# Added by the SYS-PROTECT installer: this machine had no working network mirror of Debian."
+    debian_source https://deb.debian.org/debian trixie
+    names_debian_suite trixie-updates || debian_source https://deb.debian.org/debian trixie-updates
+    names_debian_suite trixie-security || debian_source https://deb.debian.org/debian-security trixie-security
+  } > "${WORK}/debian.sources"
+  install -m 0644 "${WORK}/debian.sources" "${DEBIAN_SOURCES}"
+  echo "Added Debian's servers in ${DEBIAN_SOURCES}, since no working network mirror was set up."
+  apt_get update
+  has_debian_suite trixie || die "Debian's packages could not be read from deb.debian.org. Check this machine's internet access and try again."
 }
 
 add_mongodb_repository() {
@@ -137,7 +190,9 @@ main() {
   trap remove_downloads EXIT
 
   say "Preparing this machine"
+  disable_disc_sources
   apt_get update
+  add_missing_debian_sources
   apt_get install -y --no-install-recommends ca-certificates gnupg iproute2 wget
   check_ports
   add_mongodb_repository
