@@ -607,7 +607,7 @@ def _restore_quietly() -> None:
 def refuse_managed_share_edit(record: dict[str, Any], payload: dict[str, Any]) -> None:
     if not is_shared(record):
         return
-    touched = sorted(field for field in (*SHARE_FIELDS, "address", "path", "type") if payload.get(field) is not None)
+    touched = sorted(field for field in (*SHARE_FIELDS, "smb_version", "address", "path", "type") if payload.get(field) is not None)
     if touched:
         raise api_error(
             409,

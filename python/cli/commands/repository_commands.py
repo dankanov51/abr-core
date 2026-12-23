@@ -34,7 +34,7 @@ DEFAULT_REPOSITORY_TIMEOUT_SECONDS = 300
 IMMUTABILITY_VALIDATION_TIMEOUT_SECONDS = 21600
 STORAGE_VALIDATION_TIMEOUT_SECONDS = 900
 # An edit of these reruns the repository check, which in lock mode probes a session on the share.
-SMB_CONNECTION_FIELDS = ("path", "server", "share", "username", "password", "host_username", "host_password")
+SMB_CONNECTION_FIELDS = ("path", "server", "share", "username", "password", "host_username", "host_password", "smb_version")
 SHARE_COLUMNS = [
     ("name", "NAME"),
     ("path", "PATH"),
@@ -162,6 +162,8 @@ def _validate_create_args(args: argparse.Namespace) -> None:
         return
     if repo_type != "smb" and (getattr(args, "host_username", None) or getattr(args, "host_password", None)):
         raise ValueError("--host-user and --host-password are only available for smb repositories")
+    if repo_type != "smb" and getattr(args, "smb_version", None):
+        raise ValueError("--smb-version is only available for smb repositories")
     if repo_type == "smb":
         if not getattr(args, "address", None) and not (getattr(args, "server", None) and getattr(args, "share", None)):
             raise ValueError("smb repositories require --address \\\\server\\share, or --server and --share")
@@ -201,6 +203,8 @@ def _validate_edit_args(current: dict[str, object], args: argparse.Namespace) ->
         getattr(args, name, None) for name in ("host_username", "host_password", "no_host_user")
     ):
         raise ValueError("--host-user, --host-password and --no-host-user are only available for smb repositories")
+    if repo_type != "smb" and getattr(args, "smb_version", None):
+        raise ValueError("--smb-version is only available for smb repositories")
     if getattr(args, "no_host_user", None) and getattr(args, "host_password", None):
         raise ValueError("--no-host-user removes the host account and its password: give it without --host-password")
     if repo_type != "s3":
@@ -502,6 +506,13 @@ class RepositoryCommands:
         add_secret_argument(
             add, "--host-password", env_var=REPO_HOST_PASSWORD_ENV_VAR, help_text="SMB: the host account's password"
         )
+        add.add_argument(
+            "--smb-version",
+            dest="smb_version",
+            choices=("3", "2"),
+            help="SMB: 3 (the default) opens the share with SMB 3.0 or later, encrypted; 2 is for old file servers without it "
+            "and is not encrypted",
+        )
         add.add_argument("--description", help="Repository description: free text in any script, one line")
         add.add_argument(
             "--force",
@@ -793,6 +804,13 @@ class RepositoryCommands:
         add_secret_argument(
             edit, "--host-password", env_var=REPO_HOST_PASSWORD_ENV_VAR, help_text="SMB: the host account's password"
         )
+        edit.add_argument(
+            "--smb-version",
+            dest="smb_version",
+            choices=("3", "2"),
+            help="SMB: 3 (the default of a new repository) opens the share with SMB 3.0 or later, encrypted; 2 is for old file servers without it "
+            "and is not encrypted",
+        )
         edit.add_argument("--description", help="Updated repository description: free text in any script, one line")
         edit.add_argument("--bucket", help="Updated S3 bucket name")
         edit.add_argument("--prefix", help="Updated S3 key prefix")
@@ -947,6 +965,8 @@ class RepositoryCommands:
         if getattr(args, "host_username", None):
             payload["host_username"] = args.host_username
             payload["host_password"] = args.host_password
+        if getattr(args, "smb_version", None):
+            payload["smb_version"] = args.smb_version
         payload.update({k: v for k, v in _parse_remote_address(args.type, args.address).items() if payload.get(k) in {None, ""}})
         if getattr(args, "shared", None) is False:
             payload["shared"] = False
@@ -1092,6 +1112,7 @@ class RepositoryCommands:
             "default": getattr(args, "default", None),
             "host_username": "" if getattr(args, "no_host_user", None) else getattr(args, "host_username", None),
             "host_password": getattr(args, "host_password", None),
+            "smb_version": getattr(args, "smb_version", None),
         }.items() if value is not None}
         if args.address:
             payload.update(_parse_remote_address(str(current.get("type") or ""), args.address))

@@ -55,6 +55,7 @@ from ...core.mongo_db_wrapper import (
 )
 from ...core.server_defaults import env_int
 from ...core.share_accounts import hosts_account, missing_hosts_account
+from ...core.smb_version import SMB2, smb_version
 from ...core.subprocess_util import ProcessCancelled
 from ...core.storage_tool import (
     StorageToolError,
@@ -275,7 +276,13 @@ def node_repository(
         raise PveBackupError(missing)
     account, stored_password = hosts_account(reached)
     username, domain = account_and_domain(account)
-    smb = {"share": f"//{server}/{share.split('/')[0]}", "username": username, "version": "3.1.1", "seal": True}
+    old_server = smb_version(reached) == SMB2
+    smb = {
+        "share": f"//{server}/{share.split('/')[0]}",
+        "username": username,
+        "version": "2.1" if old_server else "3",
+        "seal": not old_server,
+    }
     if domain:
         smb["domain"] = domain
     secrets: dict[str, str] = {}

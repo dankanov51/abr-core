@@ -40,7 +40,12 @@ FORBIDDEN_IN_OPTIONS = frozenset(",=")
 FORBIDDEN_IN_NAMES = frozenset('/\\:*?"<>|')
 MAX_PASSWORD_LENGTH = 256
 MOUNT_FIELDS = ("repository_id", "server", "share", "username", "password")
-OPTIONAL_MOUNT_FIELDS = ("subfolder", "domain", "trial")
+OPTIONAL_MOUNT_FIELDS = ("subfolder", "domain", "trial", "smb_version")
+SMB3 = "3"
+SMB2 = "2"
+# SMB 3 is 3.0 or later, always encrypted. SMB 2 has no encryption, so it is signed; 2.0 is for servers without 2.1.
+PROTOCOL_OPTIONS = {SMB3: (("vers=3", "seal"),), SMB2: (("vers=2.1", "sign"), ("vers=2.0", "sign"))}
+NOT_SUPPORTED = 95
 UNMOUNT_FIELDS = ("repository_id",)
 OPTIONAL_UNMOUNT_FIELDS = ("trial",)
 UNMOUNTED = 0
@@ -169,6 +174,12 @@ def _password(value: str) -> str:
     return value
 
 
+def _smb_version(value: str) -> str:
+    if value not in PROTOCOL_OPTIONS:
+        raise BrokerError(INVALID_REQUEST, f"the SMB version must be {' or '.join(PROTOCOL_OPTIONS)}")
+    return value
+
+
 def _service_ids(system: System) -> tuple[int, int]:
     try:
         account = pwd.getpwnam(system.service_user)
@@ -209,11 +220,10 @@ def _remove_point(point: Path) -> None:
         print(f"mounts_broker: {point} was not removed: {exc.strerror or exc}", file=sys.stderr, flush=True)
 
 
-def _options(system: System, username: str, domain: str) -> str:
+def _options(system: System, username: str, domain: str, protocol: Sequence[str]) -> str:
     uid, gid = _service_ids(system)
     options = [
-        "vers=3.1.1",
-        "seal",
+        *protocol,
         f"uid={uid}",
         f"gid={gid}",
         "file_mode=0640",
@@ -240,12 +250,22 @@ MOUNT_HINTS = {
     2: "the share or the folder inside it does not exist",
     11: "the server does not know this account, or lets it in only as a guest, and a guest session cannot be encrypted",
     13: "the user name or password is wrong, or the account may not open this share",
-    95: "the server does not offer SMB 3.1.1 with encryption",
+    NOT_SUPPORTED: "the server does not offer SMB 3 with encryption; turn it on there, or choose SMB 2 for this repository "
+    "if the server is too old for it",
     110: "the server did not answer; check its address and that port 445 is open",
     111: "the server refused the connection on port 445",
     112: "the server is down",
     113: "the server cannot be reached",
     115: "the server did not answer; check its address and that port 445 is open",
+}
+
+
+SMB2_MOUNT_HINTS = {
+    **MOUNT_HINTS,
+    11: "the server does not know this account, or lets it in only as a guest, and a guest session cannot be signed",
+    13: "the user name or password is wrong, the account may not open this share, or the server requires encryption, "
+    "which SMB 2 does not have",
+    NOT_SUPPORTED: "the server does not offer SMB 2; choose SMB 3 for this repository",
 }
 
 
@@ -257,24 +277,31 @@ def unglued(text: str) -> str:
     return GLUED_SENTENCE.sub("; ", NO_ADDRESS.sub(": no address answered", text)).strip()
 
 
-def mount_failure(done: subprocess.CompletedProcess[str]) -> str:
+def mount_error(done: subprocess.CompletedProcess[str]) -> int | None:
+    found = MOUNT_ERROR.search(f"{done.stderr or ''}\n{done.stdout or ''}")
+    return int(found.group(1)) if found else None
+
+
+def mount_failure(done: subprocess.CompletedProcess[str], smb_version: str = SMB3) -> str:
     for line in (done.stderr or "").splitlines() + (done.stdout or "").splitlines():
         found = MOUNT_ERROR.search(line)
         if found:
             number, text = int(found.group(1)), unglued(found.group(2).strip())
-            hint = MOUNT_HINTS.get(number)
+            hint = (SMB2_MOUNT_HINTS if smb_version == SMB2 else MOUNT_HINTS).get(number)
             return f"mount error {number} ({text})" + (f": {hint}" if hint else "")
     return _last_line(done)
 
 
-def _mount_cifs(system: System, source: str, point: Path, options: str, password: str) -> None:
+def _mount_cifs(
+    system: System, source: str, point: Path, options: str, password: str
+) -> subprocess.CompletedProcess[str]:
     reader, writer = system.pipe()
     try:
         os.write(writer, password.encode())
     finally:
         os.close(writer)
     try:
-        done = system.run(
+        return system.run(
             ["mount.cifs", source, str(point), "-o", options],
             capture_output=True,
             text=True,
@@ -291,8 +318,18 @@ def _mount_cifs(system: System, source: str, point: Path, options: str, password
         raise BrokerError(FAILED, f"mount.cifs could not mount {source}: {exc}") from exc
     finally:
         os.close(reader)
-    if done.returncode != 0:
-        raise BrokerError(REFUSED, f"{source} could not be mounted: {mount_failure(done)}")
+
+
+def _mount_protocol(
+    system: System, source: str, point: Path, username: str, domain: str, password: str, smb_version: str
+) -> None:
+    for protocol in PROTOCOL_OPTIONS[smb_version]:
+        done = _mount_cifs(system, source, point, _options(system, username, domain, protocol), password)
+        if done.returncode == 0:
+            return
+        if mount_error(done) != NOT_SUPPORTED:
+            break
+    raise BrokerError(REFUSED, f"{source} could not be mounted: {mount_failure(done, smb_version)}")
 
 
 def mount_share(system: System, arguments: Mapping[str, Any]) -> dict[str, Any]:
@@ -304,6 +341,7 @@ def mount_share(system: System, arguments: Mapping[str, Any]) -> dict[str, Any]:
     username = _plain(_text(given, "username"), "username", extra=frozenset('/:*?"<>|'))
     domain = _domain(_text(given, "domain"))
     password = _password(_text(given, "password"))
+    smb_version = _smb_version(_text(given, "smb_version") or SMB3)
     trial = bool(given.get("trial", False))
     point = _point(system, repository_id, trial)
     source = source_of(server, share, subfolder)
@@ -314,10 +352,10 @@ def mount_share(system: System, arguments: Mapping[str, Any]) -> dict[str, Any]:
             return {"mount_point": str(point), "source": existing.source, "already_mounted": True}
         raise BrokerError(REFUSED, f"{existing.source} is already mounted at {point}; unmount it first")
 
-    options = _options(system, username, domain)
+    _service_ids(system)
     _make_point(system, point)
     try:
-        _mount_cifs(system, source, point, options, password)
+        _mount_protocol(system, source, point, username, domain, password, smb_version)
     except BrokerError:
         _remove_point(point)
         raise
