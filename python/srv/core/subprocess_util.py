@@ -62,9 +62,15 @@ DATA_PATH_NOTICE_SECONDS = 30
 
 
 class DataPathStalled(RuntimeError):
-    def __init__(self, idle_seconds: float, stdout: str | bytes = "", stderr: str | bytes = "") -> None:
+    """No data moved for too long. `on_storage` says that the process was held up by a file system of this server, such
+    as a mounted share, and not by its peer on the network."""
+
+    def __init__(
+        self, idle_seconds: float, stdout: str | bytes = "", stderr: str | bytes = "", *, on_storage: bool = False
+    ) -> None:
         super().__init__(f"no data moved for {int(idle_seconds)}s")
         self.idle_seconds = idle_seconds
+        self.on_storage = on_storage
         self.stdout = stdout
         self.stderr = stderr
 
@@ -78,15 +84,41 @@ def _process_io_bytes(pid: int) -> int | None:
         return None
 
 
+def _waits_for_storage(pid: int) -> bool:
+    """Whether a thread of the process is in an uninterruptible wait, as in a write to a share whose server does not
+    answer, or in closing a file whose data the share still has to take. A wait for a network peer is none."""
+    try:
+        threads = os.listdir(f"/proc/{pid}/task")
+    except OSError:
+        return False
+    for thread in threads:
+        try:
+            with open(f"/proc/{pid}/task/{thread}/stat", encoding="utf-8", errors="replace") as handle:
+                state = handle.read().rpartition(")")[2].split()[:1]
+        except OSError:
+            continue
+        if state == ["D"]:
+            return True
+    return False
+
+
 class _StallWatch:
-    """Ends a process that has moved no data for stall_seconds, through its files or its TCP connections."""
+    """Ends a process that has moved no data for stall_seconds, through its files or its TCP connections.
+
+    While it is held up by a file system of this server, storage_stall_seconds counts instead: a share comes back by
+    itself, and Linux itself only reconnects one after 180 seconds without an answer."""
 
     def __init__(
         self,
         pid: int,
         stall_seconds: float,
         on_stall: Callable[[float], None] | None,
+        storage_stall_seconds: float | None = None,
+        on_storage_stall: Callable[[float], None] | None = None,
     ) -> None:
+        self.storage_stall_seconds = storage_stall_seconds
+        self.on_storage_stall = on_storage_stall
+        self.storage_since: float | None = None
         self.pid = pid
         self.stall_seconds = stall_seconds
         self.on_stall = on_stall
@@ -119,15 +151,28 @@ class _StallWatch:
             if files_moved:
                 self.network_mark = None
             self.active_at = now
+            self.storage_since = None
             self.notices = 0
             return
-        idle = now - self.active_at
-        if idle >= self.stall_seconds:
-            raise DataPathStalled(idle)
-        if self.on_stall is not None and idle >= self.notice_seconds * (self.notices + 1):
+        on_storage = self.storage_stall_seconds is not None and _waits_for_storage(self.pid)
+        if on_storage:
+            if self.storage_since is None:
+                self.storage_since = now
+                self.notices = 0
+            # The peer is not waited for meanwhile, so its time starts again when the file system lets go.
+            self.active_at = now
+            idle, limit, notify = now - self.storage_since, self.storage_stall_seconds, self.on_storage_stall
+        else:
+            if self.storage_since is not None:
+                self.storage_since = None
+                self.notices = 0
+            idle, limit, notify = now - self.active_at, self.stall_seconds, self.on_stall
+        if idle >= limit:
+            raise DataPathStalled(idle, on_storage=on_storage)
+        if notify is not None and idle >= self.notice_seconds * (self.notices + 1):
             self.notices += 1
             try:
-                self.on_stall(idle)
+                notify(idle)
             except Exception:
                 logger.warning("on_stall callback raised; ignoring.", exc_info=True)
 
@@ -320,6 +365,8 @@ def run_capped(
     should_cancel: Callable[[], bool] | None = None,
     stall_seconds: float | None = None,
     on_stall: Callable[[float], None] | None = None,
+    storage_stall_seconds: float | None = None,
+    on_storage_stall: Callable[[float], None] | None = None,
     stdin_text: str | None = None,
     stdin: IO[bytes] | int | None = None,
     env: Mapping[str, str] | None = None,
@@ -360,7 +407,9 @@ def run_capped(
         else:
             proc = subprocess.Popen(full_cmd, stdin=subprocess.PIPE, stdout=out_f, stderr=err_f, **spawn)
             _send_stdin(proc, stdin_text)
-        stall_watch = _StallWatch(proc.pid, stall_seconds, on_stall) if stall_seconds else None
+        stall_watch = (
+            _StallWatch(proc.pid, stall_seconds, on_stall, storage_stall_seconds, on_storage_stall) if stall_seconds else None
+        )
         try:
             if on_progress is not None:
                 _wait_with_progress(
@@ -389,6 +438,7 @@ def run_capped(
                 exc.idle_seconds,
                 stdout=_read_tail(out_f, cap, text),
                 stderr=_read_tail(err_f, cap, text),
+                on_storage=exc.on_storage,
             ) from None
         except subprocess.TimeoutExpired:
             if own_process_group:

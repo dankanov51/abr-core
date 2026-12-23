@@ -14,6 +14,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A VMware backup or restore whose NAS does not answer for a while is no longer stopped after 180 seconds with "Lost the
+  connection to ESXi host": while the repository holds the data mover up it waits up to
+  `BACKUPSERVER_REPOSITORY_STALL_SECONDS` (900), says so in the session, and then names the repository.
 - Windows agents no longer lose the server when its certificate is renewed or replaced, or when it moves to another
   address it had named to them. The server has a key of its own for the agents and proves with it that a new certificate
   is its own (`POST /agent/v1/server-proof`); needs `abr-agent` 1.4.0. For older agents in the inventory the server puts off

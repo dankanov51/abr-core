@@ -59,6 +59,40 @@ class StallWatchTests(unittest.TestCase):
 
         self.assertEqual(completed.returncode, 0)
 
+    def test_a_mover_held_up_by_the_repository_gets_the_longer_limit(self) -> None:
+        notices: list[float] = []
+        held_until = time.monotonic() + 1.5
+
+        with patch.object(subprocess_util, "DATA_PATH_NOTICE_SECONDS", 0.5), patch.object(
+            subprocess_util, "_waits_for_storage", side_effect=lambda _pid: time.monotonic() < held_until
+        ):
+            completed = run_capped(
+                [sys.executable, "-c", "import time; time.sleep(2)"],
+                stall_seconds=1.0,
+                storage_stall_seconds=30,
+                on_storage_stall=notices.append,
+                progress_poll_seconds=0.1,
+                nice=False,
+            )
+
+        self.assertEqual(completed.returncode, 0)
+        self.assertTrue(notices)
+
+    def test_a_repository_that_never_answers_ends_the_mover_and_is_named(self) -> None:
+        with patch.object(subprocess_util, "_waits_for_storage", return_value=True), self.assertRaises(DataPathStalled) as caught:
+            run_capped(
+                [sys.executable, "-c", MOVES_THEN_STOPS],
+                stall_seconds=30,
+                storage_stall_seconds=1.0,
+                progress_poll_seconds=0.1,
+                nice=False,
+            )
+
+        self.assertTrue(caught.exception.on_storage)
+
+    def test_a_process_that_only_sleeps_does_not_wait_for_storage(self) -> None:
+        self.assertFalse(subprocess_util._waits_for_storage(os.getpid()))
+
 
 class VCenterDataPathTests(unittest.TestCase):
     def _run(self, side_effect):
@@ -89,6 +123,12 @@ class VCenterDataPathTests(unittest.TestCase):
             "reached the backup server for 181s, so the backup was stopped. Check the network between the backup "
             "server and the host",
         )
+
+    def test_a_silent_repository_is_named_instead_of_the_host(self) -> None:
+        _, _, error = self._run(DataPathStalled(901.0, on_storage=True))
+
+        self.assertIn("The repository did not answer for 901s while backing up disk 1/5", str(error))
+        self.assertNotIn("ESXi", str(error))
 
     def test_the_watch_reports_waiting_into_the_session(self) -> None:
         def stall_once(command, *, stall_seconds, on_stall, **kwargs):
