@@ -103,6 +103,8 @@ The suite is self-contained: it mocks the data mover and runs without MongoDB,
 VDDK, or a vCenter or Hyper-V endpoint.
 
 ## Documentation
+- [Dokumentation auf Deutsch](doc/de/README.md) - the guide for administrators, in German: installation,
+  repositories, environments, Windows agent, jobs, restore, operation and troubleshooting.
 - [Installing the server](doc/Installation.md) - one command on Debian 13, what it installs, and how to
   release a new version.
 - [Deployment, build, and ESXi scenario](doc/DeploymentBuildAndScenario.md) -
