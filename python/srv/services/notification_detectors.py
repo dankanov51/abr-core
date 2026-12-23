@@ -108,7 +108,7 @@ def _backup_finished(task: dict[str, Any]) -> None:
     summary = job_views.job_run_summary(
         {"last_run": {"id": run_id, "trigger": task.get("trigger") or "manual", "started_at": first, "session_ids": session_ids}}
     )
-    if summary is None or summary["result"] == "running":
+    if summary is None or summary["result"] == "running" or summary["retry_at"]:
         return
     with _notified_lock:
         if run_id in _notified_runs:
@@ -137,7 +137,7 @@ def _backup_finished(task: dict[str, Any]) -> None:
     ]
     # A run is over, and this message sent, only once a failed VM's automatic retries are done (the job's retry
     # setting, 3 attempts more 10 minutes apart by default), so the message says how often each VM was tried.
-    # A VM refused before its backup (the hypervisor refused the sign-in, the repository refuses writes) is not
+    # A VM refused before its backup (a refused sign-in, a VMware license without backups, a read-only repository) is not
     # retried, so a run that only has such failures ends, and mails, at once.
     attempts = {id(vm): _attempts(vm) for vm in summary["vms"]}
     not_retried = {id(vm): _not_retried(vm) for vm in summary["vms"]}
@@ -161,7 +161,7 @@ def _backup_finished(task: dict[str, Any]) -> None:
         lines += [
             "",
             "A VM marked \"not retried\" failed before its backup started on something another attempt cannot fix "
-            "(the hypervisor refused the sign-in, or the repository refuses writes). Fix the cause, then run the job again.",
+            "(the hypervisor refused the sign-in, its license does not allow backups, or the repository refuses writes). Fix the cause, then run the job again.",
         ]
     lines += ["", f"Job ID: {job.get('id')}, run ID: {run_id}. Session logs: abr session list --job \"{name}\""]
     notify(

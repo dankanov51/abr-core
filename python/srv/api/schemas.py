@@ -351,6 +351,7 @@ class JobRunVmDTO(_LenientModel):
     result: DocStr = None
     session_ids: DocStrArray = None
     message: DocStr = None
+    retry_at: DocStr = Field(default=None, description="When this VM, whose backup failed, is tried again; null when it is not")
 
 
 class JobRunDTO(_LenientModel):
@@ -359,6 +360,7 @@ class JobRunDTO(_LenientModel):
     started_at: DocStr = None
     finished_at: DocStr = None
     result: DocStr = None
+    retry_at: DocStr = Field(default=None, description="When the first failed VM is tried again; null when no retry is to come")
     vm_count: DocInt = None
     succeeded: DocInt = None
     warning: DocInt = None

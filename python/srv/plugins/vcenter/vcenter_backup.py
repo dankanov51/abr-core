@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from pyVmomi import vim
+
 from ...core.disk_sizes import capacity_bytes, capacity_text, same_capacity
 from ...core.subprocess_util import DataPathStalled, ProcessCancelled, describe_process_end, run_capped
 from ...core.mongo_db_wrapper import BACKUPS, HYPERVISORS, JOBS, REPOSITORIES, RESOURCES_BY_HV, catalog_records
@@ -1498,6 +1500,17 @@ def _run_watched_disk_tool(
             f"reached the backup server for {int(exc.idle_seconds)}s, so the backup was stopped. Check the "
             "network between the backup server and the host"
         ) from exc
+
+
+def _license_refusal(exc: BaseException, host: str) -> VCenterBackupError | None:
+    """What to say instead of VMware's RestrictedVersion fault, whose str() is the dump of the whole object."""
+    if not isinstance(exc, vim.fault.RestrictedVersion):
+        return None
+    detail = str(getattr(exc, "msg", "") or "").strip().rstrip(".")
+    return VCenterBackupError(
+        f"The VMware license of {host} does not allow backups{f' ({detail})' if detail else ''}. The free ESXi license "
+        "gives backup software read-only access. Assign a license that includes backups to the host, then run the job again."
+    )
 
 
 def _is_cbt_invalid_fault(exc: BaseException) -> bool:
@@ -3545,12 +3558,13 @@ def run_vcenter_backup(
         raise TaskStopRequested(_stop_message(stranded, repository_abr_path, task_root)) from None
     except Exception as exc:
         logger.exception("Task %s failed critically during vCenter interaction: %s", task.get("id"), exc)
+        refusal = _license_refusal(exc, host)
         if progress_callback is not None:
             try:
                 progress_callback(
                     {
                         "stage": "cleanup",
-                        "message": _cleanup_message(exc),
+                        "message": _cleanup_message(refusal or exc),
                         "updated_at": utc_now(),
                         "worker_mode": "vcenter-abr-vmdk-tool",
                     }
@@ -3558,6 +3572,8 @@ def run_vcenter_backup(
             except Exception:
                 logger.debug("Could not announce the cleanup of task %s", task.get("id"), exc_info=True)
         _discard_task_backups(repository, repository_abr_path, written_backup_names, task_root, destination_root)
+        if refusal is not None:
+            raise refusal from exc
         changes, place = _vm_changes_during_backup(
             host, username, password, port, verify_ssl, vm_name, watch_moref, watch_since
         )

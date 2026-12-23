@@ -1903,6 +1903,22 @@ class TaskExecutorTests(unittest.TestCase):
         self.assertEqual(recorded, [{"vm_name": "demo-vm", "name": "demo-vm-snapshot", "vm_moref": "vm-123"}, None])
         self.assertEqual(FakeVCenterNode.snapshots_removed, [])
 
+    def test_a_license_without_backups_is_said_in_a_sentence_and_not_retried(self) -> None:
+        from pyVmomi import vim
+
+        self._register_vcenter_hypervisor()
+
+        def refuse(node, vm_name: str, *, quiesce: bool = True, snapshot_name: str | None = None) -> str:
+            raise vim.fault.RestrictedVersion(msg="Current license or ESXi version prohibits execution of the requested operation.")
+
+        with patch.object(FakeVCenterNode, "create_backup_snapshot", refuse):
+            result = self._run_backup("task-free-esxi", lambda update: None)
+
+        self.assertEqual((result["status"], result["result"]["failure_kind"]), ("failed", "refused"))
+        message = result["result"]["message"]
+        self.assertIn("does not allow backups (Current license or ESXi version prohibits", message)
+        self.assertNotIn("dynamicType", message)
+
     def test_a_stop_that_arrives_while_the_snapshot_is_created_removes_it(self) -> None:
         self._register_vcenter_hypervisor()
         updates: list[dict[str, object]] = []

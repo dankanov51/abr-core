@@ -379,6 +379,12 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A job whose backup failed no longer shows its last run as running until the last retry, half an hour later by default:
+  `last_run` says `failed` at once, with the time of the next attempt in the new `retry_at` (the run's and each VM's),
+  and `abr job info` shows both. The `job.failed` message still comes once, after the last attempt.
+- A VMware host whose license does not allow backups, such as an ESXi host with the free license, is no longer tried
+  again: the run ends failed at once, and the error says so in a sentence instead of the dump of the
+  `vim.fault.RestrictedVersion` object.
 - Hyper-V: a backup or restore no longer fails with `Bad HTTP response returned from the server. Code: 400` when one of
   its disks is done more than two minutes before another. Windows closes a WinRM connection that is idle for that long,
   and the next command on it, such as turning the checkpoint into a reference point, could not be read by the host. The
