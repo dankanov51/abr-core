@@ -23,6 +23,7 @@ from ...core.server_defaults import env_int
 from ...core.task_executor import TaskStopRequested, cancel_requested
 from ...services import session_manifests
 from ...services.share_mount import ensure_share_mounted
+from . import esxi_ssh
 from .host_cluster import EsxHostClusterUnknownError, direct_host_cluster
 from .disk_transport import (
     SOAP,
@@ -1823,6 +1824,7 @@ def run_vcenter_backup(
     password = str(credentials.get("password") or "")
     if not host or not username or not password:
         raise VCenterBackupError("Saved vCenter registration is missing host or credentials")
+    over_ssh = esxi_ssh.node_options(metadata)
 
     repository = _resolve_repository(task)
     repository_type = str(repository.get("type") or "").strip().lower() if isinstance(repository, dict) else ""
@@ -1967,7 +1969,7 @@ def run_vcenter_backup(
         # session timeout on a large VM, which is what left snapshot removal
         # below failing with "The session is not authenticated". Keep it warm
         # for as long as we hold the node.
-        with VCenterNode(host, username, password, port=port, verify_ssl=verify_ssl) as node, node.session_keepalive():
+        with VCenterNode(host, username, password, port=port, verify_ssl=verify_ssl, **over_ssh) as node, node.session_keepalive():
             node.stop_check = stop_check_for(task_id)
             service_type = node.get_service_type()
             is_virtual_center = service_type == "VirtualCenter"
@@ -2036,6 +2038,22 @@ def run_vcenter_backup(
                 worker_mode="vcenter-abr-vmdk-tool",
             )
             cbt_enabled = node.ensure_cbt_enabled(vm_name)
+            if over_ssh and node.cbt_unavailable:
+                message = (
+                    f"Changed block tracking stays off for {vm_name}: {node.cbt_unavailable}. Until it is on, every "
+                    "backup reads the whole disks. Run a backup of the VM once while it is powered off and has no "
+                    "snapshots, which switches it on"
+                )
+                logger.warning("%s (task %s)", message, task.get("id"))
+                _emit_progress(
+                    progress_callback,
+                    "cbt",
+                    10,
+                    message,
+                    worker_mode="vcenter-abr-vmdk-tool",
+                    vm_name=vm_name,
+                    warning={"code": "cbt_unavailable", "message": message, "vm_name": vm_name},
+                )
             _emit_progress(
                 progress_callback,
                 "snapshot",
@@ -2277,6 +2295,25 @@ def run_vcenter_backup(
                 raise VCenterBackupError(f"No disks found to back up for VM {vm_name!r}")
 
             vm_config = node.get_vm_restore_metadata(vm_name)
+            esxi_vm_files: dict[str, str] | None = None
+            if over_ssh:
+                try:
+                    esxi_vm_files = node.saved_vm_files(vm_name)
+                except Exception as exc:
+                    message = (
+                        f"The configuration file of {vm_name} could not be read over SSH: {exc}. This backup cannot be "
+                        f"restored to an ESXi host of the type {esxi_ssh.LABEL}, only to one with a licence or a vCenter"
+                    )
+                    logger.warning("%s (task %s)", message, task.get("id"))
+                    _emit_progress(
+                        progress_callback,
+                        "prepare",
+                        20,
+                        message,
+                        worker_mode="vcenter-abr-vmdk-tool",
+                        vm_name=vm_name,
+                        warning={"code": "vm_files_not_saved", "message": message, "vm_name": vm_name},
+                    )
 
             disk_outputs: list[dict[str, Any]] = []
             # Best-effort byte counters surfaced to the Activity page's Read/Sent
@@ -3342,6 +3379,7 @@ def run_vcenter_backup(
                 "vm_name": vm_name,
                 "vm_external_id": vm_resource["external_id"],
                 "vm_config": vm_config,
+                **({"esxi_vm_files": esxi_vm_files} if esxi_vm_files else {}),
                 "transport_mode": transport_mode if vsphere_transport != SOAP else None,
                 "vsphere_transport": vsphere_transport,
                 "compression_level": compression_level,
@@ -3577,7 +3615,7 @@ def run_vcenter_backup(
                     )
                 except TaskStopRequested:
                     pass
-                with VCenterNode(host, username, password, port=port, verify_ssl=verify_ssl) as node:
+                with VCenterNode(host, username, password, port=port, verify_ssl=verify_ssl, **over_ssh) as node:
                     node.use_vm(vm_name, **{**vm_identity, "moref": session_moref})
                     if snapshot_unfinished:
                         node.wait_for_snapshot_creation(vm_name)

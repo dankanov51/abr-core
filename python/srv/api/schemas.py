@@ -455,6 +455,8 @@ class InventoryConnectionDTO(_LenientModel):
     token_present: bool = False
     insecure: bool = False
     protocol: str | None = None
+    ssh_port: DocInt = Field(default=None, description="With via_ssh only: the SSH port of the ESXi host")
+    ssh_host_key: DocStrOrNull = Field(default=None, description="With via_ssh only: the SHA256 fingerprint of the host's pinned SSH key")
 
 
 class InventoryDTO(_LenientModel):
@@ -462,6 +464,7 @@ class InventoryDTO(_LenientModel):
     name: str
     type: str
     status: str
+    via_ssh: DocBool = Field(default=None, description="vSphere only: true for an ESXi host added with the type esxi-ssh, whose snapshots and VMs are made over SSH because its API is read-only without a licence")
     transport: DocStr = Field(default=None, description="vSphere only: vddk or soap, how disks are read and written now (the same as effective_api)")
     api: DocStr = Field(default=None, description="vSphere only: the hypervisor's own API, vddk or soap, or inherit when it uses the server-wide one")
     effective_api: DocStr = Field(default=None, description="vSphere only: the API its sessions use, vddk or soap")
@@ -1329,9 +1332,10 @@ class RestoreDatastoreMapping(_LenientModel):
 
 class CreateInventoryRequest(_LenientModel):
     name: LaxStr | None = None
-    type: LaxStr | None = None
+    type: LaxStr | None = Field(default=None, description="vsphere, esxi-ssh, hyper-v, proxmox-ve or xcp-ng. esxi-ssh is an ESXi host without vCenter and without a licence: it is kept as vsphere with via_ssh true, and its snapshots and VMs are made over SSH with the same account")
     address: LaxStr | None = None
     port: LaxInt = None
+    ssh_port: LaxInt = Field(default=None, description="esxi-ssh only: the SSH port of the ESXi host; omitted: 22")
     protocol: LaxStr | None = None
     username: LaxStr | None = None
     password: LaxStr | None = None
@@ -1348,6 +1352,7 @@ class UpdateInventoryRequest(_LenientModel):
     name: LaxStr | None = None
     address: LaxStr | None = None
     port: LaxInt = None
+    ssh_port: LaxInt = Field(default=None, description=f"Inventories with via_ssh only: the SSH port of the ESXi host; {OMITTED_KEEPS}")
     protocol: LaxStr | None = None
     username: LaxStr | None = None
     password: LaxStr | None = None

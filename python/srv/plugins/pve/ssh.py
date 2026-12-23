@@ -442,6 +442,19 @@ class NodeShell:
         with open(local_path, "rb") as handle:
             self.write_file(path, handle.read(), mode=mode)
 
+    def open_for_update(self, path: str) -> paramiko.SFTPFile:
+        """An existing file open for writing in place, at any offset. Writes are sent without waiting for each answer;
+        turn that off (set_pipelined) and write once more before closing, so that an error of the last ones shows."""
+        handle = self._files().open(path, "r+b", bufsize=0)
+        handle.set_pipelined(True)
+        return handle
+
+    def file_size(self, path: str) -> int | None:
+        try:
+            return int(self._files().stat(path).st_size or 0)
+        except FileNotFoundError:
+            return None
+
     def remove_file(self, path: str) -> bool:
         """Removes a file; False when there was none."""
         try:

@@ -14,6 +14,7 @@ def build_hypervisor_plugin(record: dict[str, object]) -> Hypervisor:
         if not isinstance(credentials, dict):
             raise ValueError("vCenter hypervisor credentials must be a mapping")
 
+        from .vcenter import esxi_ssh
         from .vcenter.vcenter import VCenterNode
 
         return VCenterNode(
@@ -22,6 +23,7 @@ def build_hypervisor_plugin(record: dict[str, object]) -> Hypervisor:
             password=str(credentials.get("password") or ""),
             port=int(metadata.get("port", 443)),
             verify_ssl=bool(metadata.get("verify_ssl", False)),
+            **esxi_ssh.node_options(metadata),
         )
 
     if kind == "hyper-v":

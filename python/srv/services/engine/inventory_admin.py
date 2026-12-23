@@ -27,7 +27,7 @@ from python.srv.plugins.hyperv.hyperv import (
     with_protocol,
 )
 from python.srv.plugins.pve import inventory as pve_inventory
-from python.srv.plugins.vcenter import disk_transport
+from python.srv.plugins.vcenter import disk_transport, esxi_ssh
 from python.srv.plugins.vcenter.host_cluster import (
     EsxHostClusterUnknownError,
     EsxHostInClusterError,
@@ -207,6 +207,12 @@ def _apply_inventory_access(record: dict[str, Any], payload: dict[str, Any], *, 
     api_asked = "api" in asked or "transport" in asked
     if api_asked:
         api = _inventory_api_or_422(inventory_type, payload)
+        common._ensure(
+            api != disk_transport.SOAP or not esxi_ssh.uses_ssh(record),
+            422,
+            "invalid_inventory",
+            f"An inventory of the type {esxi_ssh.LABEL} reads its disks over the VDDK only",
+        )
         if api:
             metadata["vsphere_transport"] = api
         else:
@@ -251,7 +257,9 @@ def create_inventory_record(payload: dict[str, Any]) -> dict[str, Any]:
         f"Unsupported inventory type: {requested_type}. Supported types: {supported_types}",
         type=requested_type,
     )
-    inventory_type = normalize_inventory_type(requested_type)
+    over_ssh = requested_type.lower() == esxi_ssh.INVENTORY_TYPE
+    inventory_type = "vsphere" if over_ssh else normalize_inventory_type(requested_type)
+    ssh_port = _ssh_port_or_422(payload.get("ssh_port"), over_ssh=over_ssh)
     name = str(payload.get("name") or "")
     address = str(payload.get("address") or "").strip()
     port = int(payload.get("port") or 0) if payload.get("port") is not None else None
@@ -344,6 +352,7 @@ def create_inventory_record(payload: dict[str, Any]) -> dict[str, Any]:
             },
             "token": token or None,
             **({"bypass_vcenter": True} if bypass_vcenter else {}),
+            **({"ssh": {"port": ssh_port, "host_key": ""}} if over_ssh else {}),
         },
     }
     _apply_inventory_access(record, payload, creating=True)
@@ -360,7 +369,7 @@ def create_inventory_record(payload: dict[str, Any]) -> dict[str, Any]:
         raise _refused_access(exc, str(exc), address, record.get("metadata"), effective_port) from exc
     except pve_inventory.PveAlreadyRegisteredError as exc:
         raise _already_registered_error(exc) from exc
-    record = pve_inventory.apply_setup(record, proof)
+    record = _pin_ssh_host_key(pve_inventory.apply_setup(record, proof), proof)
     warnings = _bypassed_vcenter(record, str(proof.get("managed_by") or ""))
     try:
         record = _apply_inventory_identity(record, proof.get("identity") or {})
@@ -381,6 +390,25 @@ def create_inventory_record(payload: dict[str, Any]) -> dict[str, Any]:
         schedule_inventory_discovery(record["id"])
     created = inventory_records.normalize_inventory_record(record)
     return {**created, "warnings": warnings} if warnings else created
+
+
+def _ssh_port_or_422(value: Any, *, over_ssh: bool) -> int:
+    if value is None:
+        return esxi_ssh.DEFAULT_PORT
+    common._ensure(
+        over_ssh, 422, "invalid_inventory", f"ssh_port is for an inventory of the type {esxi_ssh.INVENTORY_TYPE} only"
+    )
+    port = common._safe_int(value) or 0
+    common._ensure(1 <= port <= 65535, 422, "invalid_inventory", "SSH port must be between 1 and 65535")
+    return port
+
+
+def _pin_ssh_host_key(record: dict[str, Any], proof: dict[str, Any]) -> dict[str, Any]:
+    host_key = str(proof.get("ssh_host_key") or "")
+    metadata = record.get("metadata")
+    if not host_key or not isinstance(metadata, dict) or not isinstance(metadata.get("ssh"), dict):
+        return record
+    return {**record, "metadata": {**metadata, "ssh": {**metadata["ssh"], "host_key": host_key}}}
 
 
 def _bypassed_vcenter(record: dict[str, Any], managed_by: str) -> list[str]:
@@ -518,7 +546,7 @@ def _recheck_inventory_connection(record: dict[str, Any], *, refuse_untrusted_ce
         return updated
     if not proof:
         return updated
-    updated = pve_inventory.apply_setup(updated, proof)
+    updated = _pin_ssh_host_key(pve_inventory.apply_setup(updated, proof), proof)
     updated = _apply_inventory_identity(updated, proof.get("identity") or {})
     updated["status"] = "available"
     updated["status_error"] = None
@@ -536,6 +564,8 @@ def edit_inventory_record(record_id: str, payload: dict[str, Any]) -> dict[str, 
     for field_name in ("name", "address", "port", "protocol", "username", "password", "description"):
         if field_name in payload and payload[field_name] is not None:
             updates[field_name] = payload[field_name]
+    if payload.get("ssh_port") is not None:
+        updates["ssh_port"] = _ssh_port_or_422(payload["ssh_port"], over_ssh=esxi_ssh.uses_ssh(record))
     if "insecure" in payload and payload["insecure"] is not None:
         metadata = dict(normalized.get("metadata") if isinstance(normalized.get("metadata"), dict) else {})
         metadata["verify_ssl"] = not bool(payload["insecure"])
@@ -554,11 +584,11 @@ def edit_inventory_record(record_id: str, payload: dict[str, Any]) -> dict[str, 
             common._ensure(bool(new_name.strip()), 422, "invalid_inventory", "Inventory name must not be empty")
             common._ensure_ascii_name(new_name, field="Inventory name", code="invalid_inventory")
         normalized = apply_inventory_updates(normalized, updates)
-    common._ensure(any(key in payload for key in ("name", "address", "port", "protocol", "username", "password", "description", "token", "insecure", "api", "transport", "vddk_library")), 422, "invalid_inventory", "inventory edit requires at least one editable option")
+    common._ensure(any(key in payload for key in ("name", "address", "port", "ssh_port", "protocol", "username", "password", "description", "token", "insecure", "api", "transport", "vddk_library")), 422, "invalid_inventory", "inventory edit requires at least one editable option")
     if connection_fields_changed(payload):
         verifies = bool((normalized.get("metadata") or {}).get("verify_ssl", True))
         endpoint_or_tls_changed = payload.get("insecure") is False or any(
-            payload.get(field) is not None for field in ("address", "port", "protocol")
+            payload.get(field) is not None for field in ("address", "port", "ssh_port", "protocol")
         )
         try:
             normalized = _recheck_inventory_connection(normalized, refuse_untrusted_certificate=verifies and endpoint_or_tls_changed)
@@ -575,6 +605,7 @@ def test_inventory(record_id: str) -> dict[str, Any]:
     try:
         identity = provider.test_connection(record)
         managed_by = str(identity.pop("managed_by", "") or "") if isinstance(identity, dict) else ""
+        record = _pin_ssh_host_key(record, {"ssh_host_key": identity.pop("ssh_host_key", "")} if isinstance(identity, dict) else {})
     except EsxHostInClusterError as exc:
         if not isinstance(exc, EsxHostClusterUnknownError):
             update_hypervisor_fields(

@@ -557,7 +557,7 @@ abr inventory add
 
 Description: Register a new virtualization inventory source. 
 
-abr inventory add --name <name> --type <vsphere|hyper-v|proxmox-ve|xcp-ng> --address <host/ip> [--port <int>] [--protocol <https|http>] [--username <user>] [--password [<pass>]] [--token [<token>]] [--insecure] [--api <vddk|soap>] [--vddk-lib <path|librevddk>] [--bypass-vcenter] 
+abr inventory add --name <name> --type <vsphere|esxi-ssh|hyper-v|proxmox-ve|xcp-ng> --address <host/ip> [--port <int>] [--ssh-port <int>] [--protocol <https|http>] [--username <user>] [--password [<pass>]] [--token [<token>]] [--insecure] [--api <vddk|soap>] [--vddk-lib <path|librevddk>] [--bypass-vcenter] 
 
 The password comes from ABR_INVENTORY_PASSWORD and the token from ABR_INVENTORY_TOKEN, or the password is asked for interactively. A value typed after --password or --token is still accepted, but every local user can read it (ps, /proc) while the command runs, and it stays in the shell history. 
 
@@ -583,6 +583,27 @@ HTTPS works on any port the host's listener uses. HTTPS is never given up for
 HTTP: a host without an HTTPS listener, or with a certificate the server does
 not trust, is refused with the reason. --insecure accepts a self-signed
 certificate. --protocol applies to hyper-v only.
+
+An esxi-ssh inventory ("VMware Standalone - SSH" in the web console) is an ESXi
+host without vCenter and without a licence, the free ESXi. Its API only reads:
+every changing call fails with RestrictedVersion ("Current license or ESXi
+version prohibits execution of the requested operation"), so a backup through a
+vsphere inventory of it stops at the snapshot. Through esxi-ssh the server reads
+the inventory and the disks over the API and the VDDK (LibreVDDK of the package
+will do), and makes and removes snapshots and restored VMs with the host's own
+vim-cmd and vmkfstools over SSH, with the same account:
+
+- SSH (the service TSM-SSH) has to run on the host and start with it; the
+  account needs shell access and the administrator role, as root has.
+- The host's SSH key is pinned when the inventory is added. After ESXi was
+  installed again, inventory edit --password pins the new one.
+- Incremental backups need changed block tracking, which can only be switched on
+  while a VM is powered off and has no snapshots: the first backup in that state
+  does it. Until then every backup reads the whole disks and says so.
+- A restore makes a new VM, on a VMFS or NFS datastore, from the .vmx file the
+  backup kept (without its guestinfo settings). In-place restores and replicas
+  need a licence or a vCenter. Its restore points can also be restored to a
+  vsphere inventory.
 
 vSphere API. --api chooses how a vsphere inventory's (hypervisor's) disks are
 read and written: vddk (the VMware VDDK) or soap (the vSphere SOAP API, which

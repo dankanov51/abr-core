@@ -20,6 +20,8 @@ from pyVmomi import vim, vmodl
 from ...core.credential_encryption import StoredCredentialUnreadable, is_encrypted, unreadable_credential_message
 from ...core.server_defaults import env_int
 from ..hypervisor import Hypervisor, QuiesceFailedError, guest_ip_address
+from . import esxi_ssh
+from .esxi_ssh import EsxiShell, EsxiSsh
 from .vcenter_disk_types import (
     VddkDiskType,
     classify_vmware_disk_eager_zeroed,
@@ -52,6 +54,8 @@ ACCESS_LOCK_METHOD = "RelocateVM_Task"
 ACCESS_LOCK_SOURCE = "abr-vmdk-tool"
 CONSOLIDATION_RETRY_SECONDS = 5
 TASK_POLL_SECONDS = 2
+# How long the API may take to show what a command over SSH did
+SSH_RESULT_SECONDS = 30
 STOPPED_TASK_GRACE_SECONDS = 20
 
 
@@ -560,6 +564,7 @@ class VCenterNode(Hypervisor):
         password: str,
         port: int = 443,
         verify_ssl: bool = False,
+        ssh: EsxiSsh | None = None,
     ) -> None:
         self.host = host
         self.user = user
@@ -578,6 +583,23 @@ class VCenterNode(Hypervisor):
         self._session_vm: tuple[str, str] | None = None
         # The VM records of the last scan by ID, which an inventory scan keeps to
         self.known_vms: dict[str, dict[str, Any]] = {}
+        # Set for an ESXi host whose licence keeps its API read-only: what changes a VM then goes over SSH
+        self.ssh = ssh
+        self._esxi_shell: EsxiShell | None = None
+        # Why changed block tracking could not be switched on, for the session to report
+        self.cbt_unavailable = ""
+
+    def esxi_shell(self) -> EsxiShell:
+        if self.ssh is None:
+            raise RuntimeError(f"{self.host} is not registered as {esxi_ssh.LABEL}")
+        if not self.ssh.host_key:
+            raise RuntimeError(
+                f"The SSH host key of {self.host} is not pinned, as its last connection check failed. Test the "
+                "connection of its inventory, which pins the key"
+            )
+        if self._esxi_shell is None:
+            self._esxi_shell = EsxiShell(self.ssh)
+        return self._esxi_shell
 
     def _retrieve_properties(self, object_types: Any, paths: list[str], root: Any = None) -> list[tuple]:
         types = list(object_types) if isinstance(object_types, (list, tuple)) else [object_types]
@@ -659,6 +681,9 @@ class VCenterNode(Hypervisor):
         logger.info("Connected to vCenter: %s:%s", self.host, self.port)
 
     def disconnect(self) -> None:
+        if self._esxi_shell is not None:
+            self._esxi_shell.close()
+            self._esxi_shell = None
         with self._session_lock:
             if self.si:
                 Disconnect(self.si)
@@ -1176,6 +1201,8 @@ class VCenterNode(Hypervisor):
             snapshot_name,
             vm_name,
         )
+        if self.ssh is not None:
+            return self._create_snapshot_over_ssh(vm, vm_name, snapshot_name, quiesce=quiesce)
 
         task = vm.CreateSnapshot_Task(
             name=snapshot_name,
@@ -1192,6 +1219,94 @@ class VCenterNode(Hypervisor):
             raise
         logger.info("Snapshot '%s' created.", snapshot_name)
         return snapshot_name
+
+    def _snapshot_of(self, vm: Any, snapshot_name: str) -> Any | None:
+        return self._find_snapshot(vm.snapshot.rootSnapshotList if vm.snapshot else [], snapshot_name)
+
+    def _create_snapshot_over_ssh(self, vm: Any, vm_name: str, snapshot_name: str, *, quiesce: bool) -> str:
+        since = self.si.CurrentTime()
+        answer = self.esxi_shell().create_snapshot(
+            str(vm._moId),
+            snapshot_name,
+            "Snapshot for full backup.",
+            quiesce=quiesce,
+            timeout=env_int("BACKUPSERVER_VSPHERE_TASK_SECONDS"),
+        )
+        # vim-cmd reports a failed snapshot in words only, so whether the host holds the snapshot is what counts.
+        self.wait_for_snapshot_creation(vm_name)
+        deadline = time.monotonic() + SSH_RESULT_SECONDS
+        while self._snapshot_of(vm, snapshot_name) is None:
+            detail = esxi_ssh.output_of(answer)
+            failed = answer.status != 0 or "fail" in detail.lower() or "error" in detail.lower()
+            if not failed and time.monotonic() < deadline:
+                time.sleep(TASK_POLL_SECONDS)
+                continue
+            errors = [
+                info.error
+                for info in (task.info for task in list(getattr(vm, "recentTask", None) or []))
+                if getattr(info, "descriptionId", "") == "VirtualMachine.createSnapshot"
+                and getattr(info, "error", None) is not None
+                and getattr(info, "queueTime", since) >= since
+            ]
+            if quiesce and (
+                any(isinstance(error, vim.fault.ApplicationQuiesceFault) for error in errors) or "quiesc" in detail.lower()
+            ):
+                raise QuiesceFailedError(vm_name, self._quiesce_failure_reason(vm, since))
+            reason = _fault_message(errors[-1]) if errors else detail
+            raise RuntimeError(f"ESXi host {self.host} did not make the snapshot of VM '{vm_name}': {reason or 'no reason given'}")
+        logger.info("Snapshot '%s' created over SSH.", snapshot_name)
+        return snapshot_name
+
+    def _remove_snapshot_over_ssh(self, vm: Any, vm_name: str, snapshot_name: str, snapshot_id: int) -> None:
+        answer = self.esxi_shell().remove_snapshot(str(vm._moId), snapshot_id, timeout=disk_task_seconds())
+        deadline = time.monotonic() + SSH_RESULT_SECONDS
+        while self._snapshot_of(vm, snapshot_name) is not None:
+            if answer.status != 0 or time.monotonic() >= deadline:
+                raise RuntimeError(
+                    f"ESXi host {self.host} did not remove snapshot '{snapshot_name}' of VM '{vm_name}': "
+                    f"{esxi_ssh.output_of(answer) or 'no reason given'}"
+                )
+            time.sleep(TASK_POLL_SECONDS)
+        logger.info("Snapshot '%s' removed from VM '%s' over SSH.", snapshot_name, vm_name)
+
+    def _enable_cbt_over_ssh(self, vm: Any, vm_name: str, disk_keys: list[str]) -> bool:
+        """Switches changed block tracking on in the .vmx file, which ESXi reads again only for a powered-off VM."""
+        shell = self.esxi_shell()
+        path = esxi_ssh.file_path(vm.config.files.vmPathName)
+        data = shell.read_file(path)
+        if data is None:
+            raise RuntimeError(f"{path} of VM '{vm_name}' is not on ESXi host {self.host}")
+        text = esxi_ssh.decode_vmx(data)
+        entries = esxi_ssh.vmx_entries(text)
+        keys = ("ctkEnabled", *disk_keys)
+        if vm.config.changeTrackingEnabled and all(_is_truthy_vmware_flag(entries.get(key.lower())) for key in keys):
+            logger.info("CBT is already enabled for VM '%s'.", vm_name)
+            return False
+        if str(vm.runtime.powerState) != "poweredOff":
+            self.cbt_unavailable = "the VM is running, and without a licence it is only switched on while the VM is powered off"
+        elif vm.snapshot is not None:
+            self.cbt_unavailable = "the VM has snapshots, and it is only switched on while it has none"
+        if self.cbt_unavailable:
+            logger.warning("CBT stays off for VM '%s': %s.", vm_name, self.cbt_unavailable)
+            return False
+        shell.write_file(path, esxi_ssh.encode_vmx(esxi_ssh.edit_vmx(text, {key: "TRUE" for key in keys})))
+        shell.reload(str(vm._moId))
+        deadline = time.monotonic() + SSH_RESULT_SECONDS
+        while not getattr(vm.config, "changeTrackingEnabled", False):
+            if time.monotonic() >= deadline:
+                self.cbt_unavailable = "ESXi did not take it over from the VM's configuration file"
+                logger.warning("CBT stays off for VM '%s': %s.", vm_name, self.cbt_unavailable)
+                return False
+            time.sleep(TASK_POLL_SECONDS)
+        logger.info("CBT enabled for VM '%s' over SSH.", vm_name)
+        return True
+
+    def saved_vm_files(self, vm_name: str) -> dict[str, str]:
+        """The VM's configuration files, for the manifest of a backup that is restored over SSH."""
+        vm = self._get_vm(vm_name)
+        if not vm:
+            raise ValueError(f"VM '{vm_name}' not found on {self.host}.")
+        return esxi_ssh.saved_vm_files(self.esxi_shell(), vm.config.files.vmPathName)
 
     def _quiesce_failure_reason(self, vm: Any, since: Any) -> str | None:
         deadline = time.monotonic() + env_int("BACKUPSERVER_QUIESCE_REASON_WAIT_SECONDS")
@@ -1258,6 +1373,11 @@ class VCenterNode(Hypervisor):
         caller afterwards regenerates fresh, valid .ctk files under a new
         CBT generation.
         """
+        if self.ssh is not None:
+            raise RuntimeError(
+                f"Changed Block Tracking of VM '{vm_name}' is corrupted, and an ESXi host without a licence cannot reset "
+                "it. Power the VM off, delete its -ctk.vmdk files and start it again (see VMware KB 2048201)"
+            )
         with self._uninterrupted():
             logger.info("Disabling CBT for VM '%s' to clear corrupted tracker state.", vm_name)
             disable_task = vm.ReconfigVM_Task(spec=vim.vm.ConfigSpec(changeTrackingEnabled=False))
@@ -1328,6 +1448,8 @@ class VCenterNode(Hypervisor):
             global_extra_enabled,
             missing_disk_keys,
         )
+        if self.ssh is not None:
+            return self._enable_cbt_over_ssh(vm, vm_name, missing_disk_keys)
         config_spec = vim.vm.ConfigSpec(
             changeTrackingEnabled=True,
             extraConfig=[
@@ -2113,6 +2235,9 @@ class VCenterNode(Hypervisor):
                 vm_name,
             )
             return
+        if self.ssh is not None:
+            self._remove_snapshot_over_ssh(vm, vm_name, snapshot_name, int(target.id))
+            return
 
         task = target.snapshot.RemoveSnapshot_Task(removeChildren=False)
         self._wait_for_task(task, limit_seconds=disk_task_seconds())
@@ -2124,6 +2249,14 @@ class VCenterNode(Hypervisor):
         if vm is None or not vm.runtime.consolidationNeeded:
             return False
         logger.warning("VM '%s' needs its disks consolidated after a snapshot was removed; consolidating.", vm_name)
+        if self.ssh is not None:
+            # Removing all snapshots is the host's only command that consolidates, so it is for a VM that has none.
+            if vm.snapshot is not None:
+                raise RuntimeError("the VM has other snapshots, which consolidating over SSH would remove")
+            answer = self.esxi_shell().remove_all_snapshots(str(vm._moId), timeout=disk_task_seconds())
+            if vm.runtime.consolidationNeeded:
+                raise RuntimeError(esxi_ssh.output_of(answer) or "ESXi still reports that the VM needs it")
+            return True
         deadline = time.monotonic() + env_int("BACKUPSERVER_CONSOLIDATION_SETTLE_SECONDS")
         while True:
             try:

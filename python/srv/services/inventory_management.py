@@ -21,6 +21,8 @@ from python.srv.plugins.hyperv import (
 )
 from python.srv.plugins.hyperv.hyperv import DEFAULT_WINRM_PROTOCOL, WINRM_PORTS, winrm_protocol, with_protocol
 from python.srv.plugins.pve import inventory as pve_inventory
+from python.srv.plugins.pve.ssh import SshError, SshUnreachableError
+from python.srv.plugins.vcenter import esxi_ssh
 from python.srv.plugins.vcenter.host_cluster import EsxHostInClusterError, direct_host_refusal
 from python.srv.services.discovery import (
     build_hyperv_resources,
@@ -38,9 +40,10 @@ def _mock_inventory_creation_enabled() -> bool:
 
 
 def creatable_inventory_types() -> tuple[str, ...]:
+    """The types an inventory is added with. esxi-ssh becomes a vsphere inventory that changes its VMs over SSH."""
     if _mock_inventory_creation_enabled():
-        return SUPPORTED_INVENTORY_TYPES
-    return LIVE_INVENTORY_TYPES
+        return (*SUPPORTED_INVENTORY_TYPES, esxi_ssh.INVENTORY_TYPE)
+    return (*LIVE_INVENTORY_TYPES, esxi_ssh.INVENTORY_TYPE)
 
 
 INVENTORY_KIND_BY_TYPE = {
@@ -131,6 +134,10 @@ def _summarize_resources(resources: list[dict[str, Any]]) -> dict[str, int]:
     return counts
 
 
+class NotAnEsxiHostError(ValueError):
+    pass
+
+
 class InventoryProvider(ABC):
     @abstractmethod
     def test_connection(self, record: dict[str, Any]) -> None:
@@ -160,20 +167,32 @@ class VsphereInventoryProvider(InventoryProvider):
                 raise RuntimeError("vSphere support requires pyVmomi/pyVim to be installed") from exc
             raise
 
+        ssh = esxi_ssh.connection(metadata)
+        managed_by = ""
         try:
             with VCenterNode(str(host), str(username), str(password), port=port, verify_ssl=verify_ssl) as node:
-                if node.get_service_type() == "HostAgent":
+                service_type = node.get_service_type()
+                if service_type == "HostAgent":
                     refusal, management_server = direct_host_refusal(
                         node, record, connect=VCenterNode, inventories=catalog_records(HYPERVISORS)
                     )
                     if refusal is not None:
                         raise refusal
-                    if management_server:
-                        return {"managed_by": management_server}
+                    managed_by = management_server
         except (EsxHostInClusterError, StoredCredentialUnreadable):
             raise
         except Exception as exc:
             raise RuntimeError("Unable to connect to virtualization environment") from exc
+        found = {"managed_by": managed_by} if managed_by else {}
+        if ssh is not None:
+            if service_type != "HostAgent":
+                raise NotAnEsxiHostError(
+                    f"{host}:{port} is a vCenter. The type {esxi_ssh.LABEL} is for an ESXi host without vCenter; add a "
+                    "vCenter with the type vsphere"
+                )
+            with esxi_ssh.EsxiShell(ssh) as shell:
+                found["ssh_host_key"] = shell.prove()
+        return found or None
 
     def rescan(self, record: dict[str, Any]) -> list[dict[str, Any]]:
         return build_vcenter_resources(record)
@@ -327,6 +346,11 @@ def apply_inventory_updates(record: dict[str, Any], updates: dict[str, Any]) -> 
         metadata["port"] = _extract_port(value, inventory_type_from_record(record), winrm_protocol(metadata.get("protocol")))
         metadata["port_explicit"] = "://" in value
         changed = True
+    if "ssh_port" in updates:
+        if not isinstance(metadata.get("ssh"), dict):
+            raise ValueError(f"Only an inventory of the type {esxi_ssh.INVENTORY_TYPE} has an SSH port")
+        metadata["ssh"] = {**metadata["ssh"], "port": updates["ssh_port"]}
+        changed = True
     if "protocol" in updates:
         metadata = with_protocol(metadata, inventory_protocol(inventory_type_from_record(record), updates["protocol"]))
         changed = True
@@ -355,6 +379,9 @@ def apply_inventory_updates(record: dict[str, Any], updates: dict[str, Any]) -> 
             raise ValueError("Inventory password must not be empty")
         credentials["password"] = value
         changed = True
+    if isinstance(metadata.get("ssh"), dict) and {"address", "ssh_port", "password"} & set(updates):
+        # Another host, or an admin who enters the password again: the key the host presents next is pinned
+        metadata["ssh"] = {**metadata["ssh"], "host_key": ""}
     if "description" in updates:
         updated["description"] = str(updates["description"] or "")
         changed = True
@@ -525,12 +552,21 @@ def assert_inventory_registrable(record: dict[str, Any]) -> dict[str, Any]:
         found = provider.test_connection(record)
     except EsxHostInClusterError:
         raise
+    except NotAnEsxiHostError as exc:
+        raise InventoryUnreachableError(str(exc), reason="not_esxi") from exc
+    except SshError as exc:
+        raise InventoryUnreachableError(
+            str(exc),
+            reason="unreachable" if isinstance(exc, SshUnreachableError) else "ssh",
+            service="ssh",
+            port=exc.port or int(metadata["ssh"].get("port") or 22),
+        ) from exc
     except Exception as exc:
         raise _connection_failure(
             exc, host, port, verify_ssl=bool(metadata.get("verify_ssl", True))
         ) from exc
-    managed_by = str((found or {}).get("managed_by") or "")
-    return {"identity": {}, **({"managed_by": managed_by} if managed_by else {})}
+    kept = {key: str(value) for key, value in (found or {}).items() if key in ("managed_by", "ssh_host_key") and value}
+    return {"identity": {}, **kept}
 
 
 def assert_hyperv_identity_is_new(record: dict[str, Any], identity: dict[str, Any]) -> None:
@@ -567,7 +603,7 @@ def assert_hyperv_identity_is_new(record: dict[str, Any], identity: dict[str, An
             )
 
 
-CONNECTION_FIELDS = ("address", "port", "protocol", "username", "password", "token", "insecure")
+CONNECTION_FIELDS = ("address", "port", "ssh_port", "protocol", "username", "password", "token", "insecure")
 
 
 def connection_fields_changed(payload: dict[str, Any]) -> bool:

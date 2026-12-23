@@ -6,6 +6,8 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from python.srv.core.mongo_db_wrapper import HYPERVISORS
+from python.srv.plugins.vcenter import esxi_ssh
 from python.srv.services.api_errors import api_error
 from python.srv.services.engine import (
     backup_tree,
@@ -144,7 +146,12 @@ def get_restore_context(restore_point_id: str) -> dict[str, Any]:
     # verified replacement at its original host/datastore, then retire the
     # original and rename the replacement into place) — it only makes sense
     # when that original placement is actually known.
-    supports_in_place_restore = bool(source_vm.get("original_host")) and bool(source_vm.get("original_datastore"))
+    # An ESXi host whose VMs are changed over SSH takes new VMs only.
+    supports_in_place_restore = (
+        bool(source_vm.get("original_host"))
+        and bool(source_vm.get("original_datastore"))
+        and not esxi_ssh.uses_ssh(HYPERVISORS.get(str(point.get("inventory_id") or "")))
+    )
     preserve_mac_problem = restore_targets._preserve_mac_problem(point, manifest)
 
     return {

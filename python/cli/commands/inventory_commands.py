@@ -53,10 +53,15 @@ class InventoryCommands:
                 "--address 10.0.0.5 --username Administrator --insecure\n"
                 f'  {INVENTORY_PASSWORD_ENV_VAR}=... abr inventory add --name "HyperV-Host2" --type hyper-v '
                 "--address 10.0.0.6 --protocol http --username Administrator\n"
+                f'  {INVENTORY_PASSWORD_ENV_VAR}=... abr inventory add --name "ESXi-Free" --type esxi-ssh '
+                "--address 10.0.0.7 --username root --insecure\n"
                 f'  {INVENTORY_PASSWORD_ENV_VAR}=... abr inventory add --name "PVE-Cluster" --type proxmox-ve '
                 "--address pve1.example.com --username root@pam\n\n"
                 "A Hyper-V inventory speaks WinRM over HTTPS (port 5986) unless --protocol http "
                 "(port 5985) is given; --port overrides the port, not the protocol.\n\n"
+                "The type esxi-ssh is an ESXi host without vCenter and without a licence, whose API only reads. Snapshots "
+                "and restored VMs are made over SSH with the same account, so SSH (TSM-SSH) has to be started on the host "
+                "and stay on; --ssh-port gives another port than 22.\n\n"
                 "A Proxmox VE inventory is the cluster of the node at --address. Root's password is used once, over "
                 "SSH, to set the cluster up: SYS-PROTECT installs its own SSH key, creates the PVE user abr@pve with an API "
                 "token, installs the abr-pve-backup package on every node and adds this server's backup storage, abr-<id>. The password is "
@@ -65,9 +70,10 @@ class InventoryCommands:
             formatter_class=CompactHelpFormatter,
         )
         add.add_argument("--name", required=True, help="Inventory display name")
-        add.add_argument("--type", required=True, choices=("vsphere", "hyper-v", "proxmox-ve", "xcp-ng"), help="Inventory type")
+        add.add_argument("--type", required=True, choices=("vsphere", "esxi-ssh", "hyper-v", "proxmox-ve", "xcp-ng"), help="Inventory type")
         add.add_argument("--address", required=True, help="Inventory endpoint address")
         add.add_argument("--port", type=int, help="Inventory connection port")
+        add.add_argument("--ssh-port", type=int, help="esxi-ssh only: the SSH port of the ESXi host (default: 22)")
         add.add_argument("--protocol", choices=WINRM_PROTOCOLS, help="WinRM protocol of a Hyper-V inventory (default: https)")
         add.add_argument("--username", help="Inventory username")
         add_secret_argument(add, "--password", env_var=INVENTORY_PASSWORD_ENV_VAR, help_text="Inventory password")
@@ -156,6 +162,7 @@ class InventoryCommands:
         edit.add_argument("--new-name", help="Updated inventory display name")
         edit.add_argument("--address", help="Updated endpoint address")
         edit.add_argument("--port", type=int, help="Updated connection port")
+        edit.add_argument("--ssh-port", type=int, help="esxi-ssh only: updated SSH port of the ESXi host")
         edit.add_argument(
             "--protocol",
             choices=WINRM_PROTOCOLS,
@@ -237,6 +244,7 @@ class InventoryCommands:
             **({"transport": args.transport} if args.transport else {}),
             **({"vddk_library": args.vddk_lib} if args.vddk_lib else {}),
             **({"bypass_vcenter": True} if args.bypass_vcenter else {}),
+            **({"ssh_port": args.ssh_port} if args.ssh_port is not None else {}),
         }
         result = run_with_elapsed_indicator(
             lambda: deps.context.api_client.post(
@@ -270,6 +278,7 @@ class InventoryCommands:
             "name": args.new_name,
             "address": args.address,
             "port": args.port,
+            "ssh_port": args.ssh_port,
             "protocol": args.protocol,
             "username": args.username,
             "password": resolve_secret(args.password, env_var=INVENTORY_PASSWORD_ENV_VAR, prompt="Inventory password"),
