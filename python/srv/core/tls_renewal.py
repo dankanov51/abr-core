@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import ssl
+from collections.abc import Callable
 from pathlib import Path
 
 from .server_defaults import env_int
@@ -105,6 +106,7 @@ async def periodic_renewal_loop(
     ssl_context: ssl.SSLContext | None,
     *,
     interval_seconds: int | None = None,
+    before_check: Callable[[], None] | None = None,
 ) -> None:
     interval = (
         interval_seconds if interval_seconds is not None else renewal_check_interval_seconds()
@@ -114,4 +116,6 @@ async def periodic_renewal_loop(
     )
     while True:
         await asyncio.sleep(interval)
+        if before_check is not None:
+            before_check()
         check_and_renew(cert_path, key_path, ssl_context)

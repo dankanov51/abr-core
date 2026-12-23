@@ -29,11 +29,34 @@ a new key. Removing an agent from the inventory stops its key; the program stays
 
 - The agent opens every connection itself, over HTTPS to the server; the machine needs no inbound port and the
   server holds no Windows credentials.
-- The agent pins the server certificate's SHA-256 fingerprint given at installation.
+- The agent pins the server certificate's SHA-256 fingerprint given at installation, and from 1.4.0 follows the server to
+  a new one, see [below](#when-the-servers-certificate-or-address-changes).
 - The server keeps SHA-256 digests of registration tokens and agent keys, never the values. The token is shown once,
   when it is made.
 - Making and revoking tokens and removing agents take the inventory rights (`inventory.create`,
   `inventory.delete`); listing takes `inventory.view`.
+
+## When the server's certificate or address changes
+
+The server renews its self-signed certificate before it expires and when the machine's addresses change, and an
+administrator can install another one. The server therefore has an agent identity beside its HTTPS key: an ECDSA P-256
+key, made once and kept in the catalog, encrypted with the credential key.
+
+- Every answer to a sign-up and a report carries the public key (`server_key`) and up to eight addresses of the server
+  (`server_urls`: the names in its certificate, its host name, its IP addresses). The agent keeps them in `state.json`.
+- An agent that meets another certificate than the pinned one sends 32 random bytes to `POST /agent/v1/server-proof`, and
+  nothing else. The server signs them together with the SHA-256 of the certificate it serves. The agent accepts and pins
+  the new certificate only when the signature is by the key it knows and over the certificate it saw on its own
+  connection. Someone in between can relay the request, but the signature is then over the real server's certificate.
+- An agent that does not reach the server at the address in use tries the one in the registry (`Server`), the one it
+  signed up at and those the server named, checks the server there in the same way, and stays with the one that answers.
+  An address the server got after the agent last reported is found only through a name or the registry.
+- An agent reports the key it holds. `follows_certificate` of an agent says whether it is this server's key. While an agent
+  in the inventory does not have it (every agent before 1.4.0), the server puts off renewing its self-signed certificate,
+  at most until 7 days before it expires, and `GET /api/v1/system/tls-certificate` warns with
+  `agents_know_only_this_certificate`. Installing the current MSI over such an agent is enough: with the old certificate
+  still in place any MSI does, after a change the one with a new token (or the install command).
+- A server whose catalog is lost has a new identity and no longer knows its agents: they have to sign up again.
 
 ## The installer on the server
 
@@ -151,6 +174,7 @@ The agent's own calls need no session:
 | --- | --- | --- |
 | `POST /agent/v1/register` | the registration token in the body | Sign up: machine ID, host name, domain, Windows version, client or server, volumes. Answers the agent ID and key |
 | `POST /agent/v1/heartbeat` | `agent_id` and `agent_key` in the body (the agent sends them only after checking the server's certificate), or `X-ABR-Agent-Id` and `Authorization: Bearer <agent key>` | Report in. Answers when to report again and the agent's orders: `{"id", "type": "file-backup", "paths", "excludes", "part_bytes"}`, of an incremental or differential job also `"mode"` and, unless the run is a full, `"base": {"size", "sha256"}` |
+| `POST /agent/v1/server-proof` | none | `{"nonce"}`, 32 random bytes in hex. Answers `certificate_sha256` and `signature` (r and s in hex): ECDSA P-256 with SHA-256 over the lines `SYS-PROTECT agent server proof v1`, the nonce and the certificate's SHA-256 in upper-case hex, each ending in a newline |
 | `POST /agent/v1/orders/{id}/base` | `agent_id` and `agent_key` in the body, with `offset` | Up to 8 MiB from `offset` of the index of the backup the order builds on: lines `f<tab>size<tab>time<tab>name` and `d<tab><tab><tab>name` |
 | `POST /agent/v1/orders/{id}/parts` | a first line of JSON in the body: `agent_id`, `agent_key`, `index` | The next part of the order's archive, after that line. A part sent again is taken once; 409 `order_cancelled` stops the agent |
 | `POST /agent/v1/orders/{id}/finish` | `agent_id` and `agent_key` in the body | `status` completed or failed with `message`; `files`, `folders`, `bytes`, `skipped_count`, `skipped`, `archive_bytes`, `archive_sha256`; `used_base`, `unchanged` and `removed` when the archive builds on the order's base |

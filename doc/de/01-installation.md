@@ -7,8 +7,8 @@
 - **Debian 13** (64 Bit, amd64), frisch installiert und nur für SYS-PROTECT, als VM oder eigener Server.
 - Zum Start **4 GB RAM** und **2 Prozessorkerne**.
 - **5 GB frei** auf `/var`, dazu Platz für Backups, die auf dem Server selbst liegen sollen.
-- Eine **feste IP-Adresse**. Windows-Agents verlieren sonst die Verbindung, siehe
-  [Zertifikat und Agent](04-windows-agent.md#wenn-sich-das-zertifikat-des-servers-ändert).
+- Eine **feste IP-Adresse**, am besten mit einem DNS-Namen. Windows-Agents suchen den Server unter der Adresse, mit der
+  sie installiert wurden, siehe [Adresse des Servers](04-windows-agent.md#wenn-sich-die-adresse-des-servers-ändert).
 - Die Ports **443** und **80** dürfen nicht belegt sein.
 - Internetzugang über HTTPS zu `github.com`, `deb.debian.org`, `repo.mongodb.org` und `pgp.mongodb.com`.
 - Ein Prozessor mit **AVX**, den die Datenbank braucht.
@@ -46,7 +46,8 @@ das nur für diese Installation erzeugt wurde.
 3. Ändern Sie das Passwort unter **Settings > Security > Access & policy**.
 
 Ein eigenes Zertifikat lässt sich unter **Settings > Security > HTTPS certificate** mit **Replace certificate**
-einspielen. Tun Sie das am besten, bevor Sie Windows-Agents installieren.
+einspielen. Windows-Agents ab Version 1.4.0 übernehmen es von selbst. Ältere
+[aktualisieren](04-windows-agent.md#wenn-sich-das-zertifikat-des-servers-ändert) Sie vorher.
 
 ## Netzwerk
 

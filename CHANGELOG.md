@@ -12,6 +12,14 @@ All notable changes to this project are documented in this file.
   installations go on working. Share accounts made under the old name are still recognized. A mail rule on the subject
   `[AltaStor]` has to be changed to `[SYS-PROTECT]`.
 
+### Fixed
+
+- Windows agents no longer lose the server when its certificate is renewed or replaced, or when it moves to another
+  address it had named to them. The server has a key of its own for the agents and proves with it that a new certificate
+  is its own (`POST /agent/v1/server-proof`); needs `abr-agent` 1.4.0. For older agents in the inventory the server puts off
+  renewing its self-signed certificate, at most until 7 days before it expires, `follows_certificate` of an agent is
+  false, and the certificate's warnings name them (`agents_know_only_this_certificate`).
+
 ### Added
 
 - Inventory type `esxi-ssh` ("VMware Standalone - SSH"): an ESXi host without vCenter and without a licence, whose API

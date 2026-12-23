@@ -131,6 +131,29 @@ def write_administrator_marker(cert_path: Path, metadata: dict) -> None:
     marker.chmod(0o644)
 
 
+def agent_hold_path(cert_path: Path) -> Path:
+    return cert_path.with_name(cert_path.name + ".agents.json")
+
+
+def read_agent_hold(cert_path: Path) -> int | None:
+    """How many Windows agents know this server only by its certificate, None when that was never noted."""
+    try:
+        return int(json.loads(agent_hold_path(cert_path).read_text(encoding="utf-8"))["agents"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def write_agent_hold(cert_path: Path, agents: int) -> None:
+    path = agent_hold_path(cert_path)
+    path.write_text(json.dumps({"agents": agents}), encoding="utf-8")
+    path.chmod(0o644)
+
+
+# A certificate kept for older agents is still renewed this many days before it expires: browsers and API clients
+# need a valid one.
+AGENT_HOLD_ENDS_DAYS = 7
+
+
 def is_appliance_generated(cert: x509.Certificate) -> bool:
     return cert.subject == _GENERATED_SUBJECT and cert.issuer == _GENERATED_SUBJECT
 
@@ -326,7 +349,9 @@ def _needs_renewal(cert_path: Path, *, threshold_days: int | None = None) -> boo
     return datetime.now(timezone.utc) >= cert.not_valid_after_utc - timedelta(days=threshold_days)
 
 
-def ensure_self_signed_cert(cert_path: Path, key_path: Path) -> bool:
+def ensure_self_signed_cert(cert_path: Path, key_path: Path, *, agents_unknown: bool = False) -> bool:
+    """Makes the self-signed certificate, or renews it when it is about to expire or lacks an address of this machine.
+    agents_unknown: the catalog is not open yet, so without a note about the agents a renewal waits for it."""
     san_entries = _desired_san_entries()
 
     if cert_path.exists() and key_path.exists():
@@ -343,6 +368,18 @@ def ensure_self_signed_cert(cert_path: Path, key_path: Path) -> bool:
             stale_san = _existing_san_ips(existing_cert) != desired_ips
 
         if not _needs_renewal(cert_path) and not stale_san:
+            return False
+
+        waiting = read_agent_hold(cert_path)
+        held = agents_unknown if waiting is None else waiting > 0
+        if held and existing_cert is not None and not _needs_renewal(cert_path, threshold_days=AGENT_HOLD_ENDS_DAYS):
+            logger.warning(
+                "Certificate %s is not renewed yet: %s would lose the connection. Install the current agent over "
+                "them; the certificate is renewed at the latest %d days before it expires.",
+                cert_path,
+                "older Windows agents" if waiting is None else f"{waiting} older Windows agent(s)",
+                AGENT_HOLD_ENDS_DAYS,
+            )
             return False
 
         if stale_san:
